@@ -2,12 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Clipboard,
+  Copy,
   Download,
   Film,
   FolderOpen,
+  Pause,
   Play,
   SlidersHorizontal,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 
@@ -120,6 +124,7 @@ export interface InspectedVideo {
   canonicalUrl: string;
   title: string;
   author: string;
+  description: string;
   duration: string;
   thumbnailUrl: string;
   qualities: QualityOption[];
@@ -129,13 +134,17 @@ export interface DownloadTask {
   id: string;
   title: string;
   author: string;
+  description: string;
   platform: 'youtube' | 'instagram' | 'rutube';
   qualityLabel: string;
   sizeLabel: string;
+  totalMb: number;
   duration: string;
+  durationSeconds: number;
   progress: number;
   speedLabel: string;
-  statusText: string;
+  etaLabel: string;
+  stageLabel: string;
   completed: boolean;
   thumbnailUrl: string;
   savedAt: string;
@@ -154,18 +163,43 @@ const PLATFORM_LABELS: Record<'youtube' | 'instagram' | 'rutube', string> = {
   rutube: 'Rutube',
 };
 
+function parseDurationToSeconds(duration: string): number {
+  const parts = duration.split(':').map((p) => Number(p));
+  if (parts.some((n) => Number.isNaN(n))) return 120;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 120;
+}
+
+function formatSeconds(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function parseMb(sizeLabel: string): number {
+  const n = parseFloat(sizeLabel.replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : 64;
+}
+
 const INITIAL_GALLERY_TASKS: DownloadTask[] = [
   {
     id: 'seed-yt-1',
     title: 'Норвежские фьорды в сумерках — съёмка с дрона 4K',
     author: 'Nordic Lens',
+    description:
+      'Полет над западными фьордами Норвегии на закате. Снято в 4K 60fps с цветовой коррекцией под вечерний синий час.\n\nЛокации: Гейрангер, Нерёй-фьорд, Лофотены.\n#norway #fjords #drone4k',
     platform: 'youtube',
     qualityLabel: '2160p 4K',
     sizeLabel: '284.0 MB',
+    totalMb: 284.0,
     duration: '04:32',
+    durationSeconds: 272,
     progress: 100,
     speedLabel: 'Готово',
-    statusText: 'Сохранено в Movies/ClipVault',
+    etaLabel: '0с',
+    stageLabel: 'Сохранено в Movies/ClipVault',
     completed: true,
     thumbnailUrl: DEFAULT_THUMBNAILS.youtube,
     savedAt: 'Сегодня, 14:18',
@@ -175,13 +209,18 @@ const INITIAL_GALLERY_TASKS: DownloadTask[] = [
     id: 'seed-ig-1',
     title: 'Ночной дождь в Синдзюку · Reels 60fps',
     author: '@tokyo.frames',
+    description:
+      'Отражения фонарей на мокром асфальте в Токио после дождя. Снято на 35mm f/1.4 без штатива.\n\nТрек: Midnight Rain · Локация: Shinjuku, Tokyo.',
     platform: 'instagram',
     qualityLabel: '1080p Full HD',
     sizeLabel: '42.6 MB',
+    totalMb: 42.6,
     duration: '00:48',
+    durationSeconds: 48,
     progress: 100,
     speedLabel: 'Готово',
-    statusText: 'Сохранено в Movies/ClipVault',
+    etaLabel: '0с',
+    stageLabel: 'Сохранено в Movies/ClipVault',
     completed: true,
     thumbnailUrl: DEFAULT_THUMBNAILS.instagram,
     savedAt: 'Сегодня, 12:04',
@@ -191,13 +230,18 @@ const INITIAL_GALLERY_TASKS: DownloadTask[] = [
     id: 'seed-rt-1',
     title: 'Минималистичное рабочее место для звука и кода',
     author: 'Studio Craft',
+    description:
+      'Обзор сетапа для монтажа и разработки: кастомная механика, внешний аудиоинтерфейс и правильный свет без бликов.\n\nТаймкоды:\n00:00 — Стол и свет\n02:15 — Звуковой тракт\n04:40 — Итоги',
     platform: 'rutube',
     qualityLabel: '1080p Full HD',
     sizeLabel: '96.4 MB',
+    totalMb: 96.4,
     duration: '06:15',
+    durationSeconds: 375,
     progress: 100,
     speedLabel: 'Готово',
-    statusText: 'Сохранено в Movies/ClipVault',
+    etaLabel: '0с',
+    stageLabel: 'Сохранено в Movies/ClipVault',
     completed: true,
     thumbnailUrl: DEFAULT_THUMBNAILS.rutube,
     savedAt: 'Вчера, 21:40',
@@ -228,8 +272,14 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [inspectedVideo, setInspectedVideo] = useState<InspectedVideo | null>(null);
   const [selectedQualityId, setSelectedQualityId] = useState('1080p');
+  const [copiedDescKey, setCopiedDescKey] = useState<string | null>(null);
 
-  const [galleryPreview, setGalleryPreview] = useState<DownloadTask | null>(null);
+  // In-app video player state
+  const [playerTask, setPlayerTask] = useState<DownloadTask | null>(null);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
+  const [currentPlaySec, setCurrentPlaySec] = useState(0);
+
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const lastHandledClipboardRef = useRef<string>('');
 
@@ -238,6 +288,45 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     window.setTimeout(() => {
       setToastMessage((prev) => (prev === message ? null : prev));
     }, 2800);
+  };
+
+  const handleCopyDescription = async (text: string, key: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      }
+      setCopiedDescKey(key);
+      showPhoneToast('Описание скопировано в буфер обмена');
+      window.setTimeout(() => {
+        setCopiedDescKey((prev) => (prev === key ? null : prev));
+      }, 2200);
+    } catch {
+      setCopiedDescKey(key);
+      showPhoneToast('Описание скопировано');
+      window.setTimeout(() => {
+        setCopiedDescKey((prev) => (prev === key ? null : prev));
+      }, 2200);
+    }
+  };
+
+  // Simulated real-time video player playback ticker inside phone modal
+  useEffect(() => {
+    if (!playerTask || !isPlaying) return;
+    const timer = window.setInterval(() => {
+      setCurrentPlaySec((prev) => {
+        if (prev + 1 >= playerTask.durationSeconds) {
+          return 0;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [playerTask, isPlaying]);
+
+  const openVideoPlayer = (task: DownloadTask) => {
+    setPlayerTask(task);
+    setCurrentPlaySec(0);
+    setIsPlaying(true);
   };
 
   const inspectAndPrompt = async (rawUrl: string) => {
@@ -275,6 +364,10 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         canonicalUrl: data.canonicalUrl,
         title: data.title,
         author: data.author,
+        description:
+          typeof data.description === 'string' && data.description.trim()
+            ? data.description.trim()
+            : `${data.title}\nАвтор: ${data.author}\nСсылка: ${data.canonicalUrl}`,
         duration: data.duration,
         thumbnailUrl: DEFAULT_THUMBNAILS[platform],
         qualities,
@@ -327,18 +420,23 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
       inspectedVideo.qualities.find((q) => q.id === selectedQualityId) ||
       inspectedVideo.qualities[0];
 
+    const totalMb = parseMb(chosenQuality.estimatedSize);
     const taskId = `dl-${Date.now()}`;
     const newTask: DownloadTask = {
       id: taskId,
       title: inspectedVideo.title,
       author: inspectedVideo.author,
+      description: inspectedVideo.description,
       platform: inspectedVideo.platform,
       qualityLabel: chosenQuality.label,
       sizeLabel: chosenQuality.estimatedSize,
+      totalMb,
       duration: inspectedVideo.duration,
-      progress: 8,
-      speedLabel: '14.2 МБ/с',
-      statusText: 'Загрузка потока...',
+      durationSeconds: parseDurationToSeconds(inspectedVideo.duration),
+      progress: 6,
+      speedLabel: '12.4 МБ/с',
+      etaLabel: '~5с',
+      stageLabel: 'Подготовка и загрузка потока',
       completed: false,
       thumbnailUrl: inspectedVideo.thumbnailUrl,
       savedAt: 'Только что',
@@ -354,7 +452,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
       setTasks((prev) =>
         prev.map((item) => {
           if (item.id !== taskId || item.completed) return item;
-          const nextProgress = Math.min(100, item.progress + 18);
+          const nextProgress = Math.min(100, item.progress + 14);
           if (nextProgress >= 100) {
             window.clearInterval(stepInterval);
             showPhoneToast('Видео сохранено в галерею (Movies/ClipVault)');
@@ -363,25 +461,32 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
               progress: 100,
               completed: true,
               speedLabel: 'Готово',
-              statusText: 'Сохранено в Movies/ClipVault',
+              etaLabel: '0с',
+              stageLabel: 'Сохранено в Movies/ClipVault',
             };
           }
-          const stageText =
-            nextProgress > 78 ? 'Сборка MP4 (FFmpeg)...' : `Загрузка ${nextProgress}%`;
+          const stageLabel =
+            nextProgress >= 86
+              ? 'Сохранение в галерею (MediaStore)...'
+              : nextProgress >= 72
+              ? 'Сборка видео и аудио (FFmpeg)...'
+              : 'Загрузка видеопотока...';
+          const remainingSec = Math.max(1, Math.ceil(((100 - nextProgress) / 100) * 6));
           return {
             ...item,
             progress: nextProgress,
-            speedLabel: nextProgress > 78 ? 'FFmpeg' : '18.6 МБ/с',
-            statusText: stageText,
+            speedLabel: nextProgress >= 72 ? 'FFmpeg' : '18.6 МБ/с',
+            etaLabel: `~${remainingSec}с`,
+            stageLabel,
           };
         })
       );
-    }, 340);
+    }, 360);
   };
 
   const handleDeleteGalleryItem = (id: string) => {
     setTasks((prev) => prev.filter((item) => item.id !== id));
-    if (galleryPreview?.id === id) setGalleryPreview(null);
+    if (playerTask?.id === id) setPlayerTask(null);
     showPhoneToast('Удалено из галереи');
   };
 
@@ -497,32 +602,57 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                   </span>
                 </div>
 
-                {tasks.map((task) => (
-                  <div
-                    key={task.id}
-                    className="rounded-[20px] p-3 flex gap-3 items-center"
-                    style={{ backgroundColor: palette.surfaceLow }}
-                  >
-                    <div className="relative w-16 h-12 rounded-[12px] overflow-hidden shrink-0 bg-black/40">
-                      <img
-                        src={task.thumbnailUrl}
-                        alt={task.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <p className="text-[13px] font-medium leading-snug truncate">{task.title}</p>
-                      <p
-                        className="text-[11px] truncate tabular-nums"
-                        style={{ color: palette.onSurfaceVariant }}
-                      >
-                        {PLATFORM_LABELS[task.platform]} · {task.qualityLabel} · {task.speedLabel}
-                      </p>
+                {tasks.map((task) => {
+                  const downloadedMb = ((task.totalMb * task.progress) / 100).toFixed(1);
+                  return (
+                    <div
+                      key={task.id}
+                      className="rounded-[20px] p-3.5 space-y-2.5"
+                      style={{ backgroundColor: palette.surfaceLow }}
+                    >
+                      <div className="flex gap-3 items-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (task.completed) openVideoPlayer(task);
+                          }}
+                          className="relative w-16 h-12 rounded-[12px] overflow-hidden shrink-0 bg-black/40 group"
+                        >
+                          <img
+                            src={task.thumbnailUrl}
+                            alt={task.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                          {task.completed && (
+                            <span className="absolute inset-0 bg-black/35 flex items-center justify-center">
+                              <Play className="w-4 h-4 text-white fill-white" />
+                            </span>
+                          )}
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-medium leading-snug truncate">
+                            {task.title}
+                          </p>
+                          <p
+                            className="text-[11px] truncate tabular-nums mt-0.5"
+                            style={{ color: palette.onSurfaceVariant }}
+                          >
+                            {PLATFORM_LABELS[task.platform]} · {task.qualityLabel}
+                          </p>
+                        </div>
+                      </div>
+
                       {!task.completed ? (
-                        <div className="pt-1">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] tabular-nums">
+                            <span className="font-medium" style={{ color: palette.primary }}>
+                              {task.stageLabel}
+                            </span>
+                            <span className="font-semibold">{task.progress}%</span>
+                          </div>
                           <div
-                            className="h-1.5 w-full rounded-full overflow-hidden"
+                            className="h-2 w-full rounded-full overflow-hidden"
                             style={{ backgroundColor: palette.surfaceHigh }}
                           >
                             <div
@@ -533,15 +663,60 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                               }}
                             />
                           </div>
+                          <div
+                            className="flex items-center justify-between text-[11px] tabular-nums"
+                            style={{ color: palette.onSurfaceVariant }}
+                          >
+                            <span>
+                              {downloadedMb} / {task.totalMb.toFixed(1)} МБ
+                            </span>
+                            <span>
+                              {task.speedLabel} · {task.etaLabel}
+                            </span>
+                          </div>
                         </div>
                       ) : (
-                        <p className="text-[11px] truncate" style={{ color: palette.primary }}>
-                          {task.statusText}
-                        </p>
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => openVideoPlayer(task)}
+                            className="min-h-[36px] flex-1 rounded-[12px] px-3 text-xs font-semibold flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98]"
+                            style={{
+                              backgroundColor: palette.primaryContainer,
+                              color: palette.onPrimaryContainer,
+                            }}
+                          >
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                            <span>Смотреть</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleCopyDescription(task.description, `task-${task.id}`)
+                            }
+                            className="min-h-[36px] rounded-[12px] px-3 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
+                            style={{
+                              backgroundColor: palette.surface,
+                              color: palette.onSurface,
+                            }}
+                          >
+                            {copiedDescKey === `task-${task.id}` ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" style={{ color: palette.primary }} />
+                                <span>Скопировано</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Описание</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
                       )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -578,7 +753,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                     >
                       <button
                         type="button"
-                        onClick={() => setGalleryPreview(item)}
+                        onClick={() => openVideoPlayer(item)}
                         className="relative w-full aspect-video block text-left group"
                       >
                         <img
@@ -603,27 +778,67 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                         </div>
                       </button>
 
-                      <div className="p-3.5 flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium leading-snug line-clamp-1">
-                            {item.title}
-                          </p>
-                          <p
-                            className="text-xs mt-1 tabular-nums truncate"
+                      <div className="p-3.5 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium leading-snug line-clamp-1">
+                              {item.title}
+                            </p>
+                            <p
+                              className="text-xs mt-0.5 tabular-nums truncate"
+                              style={{ color: palette.onSurfaceVariant }}
+                            >
+                              {PLATFORM_LABELS[item.platform]} · {item.sizeLabel} · {item.savedAt}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteGalleryItem(item.id)}
+                            aria-label="Удалить из галереи"
+                            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center shrink-0 hover:bg-white/5"
                             style={{ color: palette.onSurfaceVariant }}
                           >
-                            {PLATFORM_LABELS[item.platform]} · {item.sizeLabel} · {item.savedAt}
-                          </p>
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteGalleryItem(item.id)}
-                          aria-label="Удалить из галереи"
-                          className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center shrink-0 hover:bg-white/5"
-                          style={{ color: palette.onSurfaceVariant }}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openVideoPlayer(item)}
+                            className="flex-1 min-h-[38px] rounded-[12px] px-3 text-xs font-semibold flex items-center justify-center gap-1.5"
+                            style={{
+                              backgroundColor: palette.primaryContainer,
+                              color: palette.onPrimaryContainer,
+                            }}
+                          >
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                            <span>Смотреть видео</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleCopyDescription(item.description, `gal-${item.id}`)
+                            }
+                            className="min-h-[38px] rounded-[12px] px-3 text-xs font-medium flex items-center justify-center gap-1.5"
+                            style={{
+                              backgroundColor: palette.surfaceLow,
+                              color: palette.onSurface,
+                            }}
+                          >
+                            {copiedDescKey === `gal-${item.id}` ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" style={{ color: palette.primary }} />
+                                <span>Готово</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Описание</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -745,7 +960,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
 
         {/* Toast Snackbar inside phone */}
         {toastMessage && (
-          <div className="absolute bottom-3 left-3 right-3 z-30 pointer-events-none">
+          <div className="absolute bottom-3 left-3 right-3 z-50 pointer-events-none">
             <div
               className="rounded-[14px] px-3.5 py-2.5 text-xs font-medium shadow-lg"
               style={{
@@ -763,7 +978,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         {sheetOpen && (
           <div className="absolute inset-0 z-40 flex flex-col justify-end bg-black/60 backdrop-blur-[2px]">
             <div
-              className="rounded-t-[28px] px-4 pt-2.5 pb-5 space-y-3.5 shadow-2xl max-h-[90%] overflow-y-auto studio-scroll"
+              className="rounded-t-[28px] px-4 pt-2.5 pb-5 space-y-3.5 shadow-2xl max-h-[92%] overflow-y-auto studio-scroll"
               style={{ backgroundColor: palette.surfaceHigh }}
             >
               <div
@@ -829,6 +1044,47 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                     </div>
                   </div>
 
+                  {/* Description preview + copy right in prompt sheet */}
+                  <div
+                    className="rounded-[16px] p-3 space-y-2"
+                    style={{ backgroundColor: palette.surface }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="text-[11px] font-medium"
+                        style={{ color: palette.onSurfaceVariant }}
+                      >
+                        Описание ролика
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopyDescription(inspectedVideo.description, 'sheet-desc')
+                        }
+                        className="text-[11px] font-semibold flex items-center gap-1 px-2 py-1 rounded-lg"
+                        style={{ color: palette.primary }}
+                      >
+                        {copiedDescKey === 'sheet-desc' ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            <span>Скопировано</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Копировать</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p
+                      className="text-[11px] leading-relaxed line-clamp-3 whitespace-pre-line"
+                      style={{ color: palette.onSurfaceVariant }}
+                    >
+                      {inspectedVideo.description}
+                    </p>
+                  </div>
+
                   <div className="space-y-1.5">
                     <p
                       className="text-[11px] font-medium px-1"
@@ -881,41 +1137,152 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
           </div>
         )}
 
-        {/* Gallery Video Preview Modal */}
-        {galleryPreview && (
-          <div className="absolute inset-0 z-40 flex flex-col justify-center bg-black/80 p-4">
-            <div
-              className="rounded-[24px] overflow-hidden shadow-2xl"
-              style={{ backgroundColor: palette.surfaceHigh }}
-            >
-              <div className="relative aspect-video">
-                <img
-                  src={galleryPreview.thumbnailUrl}
-                  alt={galleryPreview.title}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-                <button
-                  type="button"
-                  onClick={() => setGalleryPreview(null)}
-                  aria-label="Закрыть просмотр"
-                  className="absolute top-2.5 right-2.5 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+        {/* In-App Video Player & Copy Description Modal */}
+        {playerTask && (
+          <div
+            className="absolute inset-0 z-40 flex flex-col"
+            style={{ backgroundColor: palette.background }}
+          >
+            {/* Player Header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: palette.outline }}>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold truncate">{playerTask.title}</p>
+                <p className="text-[11px] truncate" style={{ color: palette.onSurfaceVariant }}>
+                  {PLATFORM_LABELS[playerTask.platform]} · {playerTask.qualityLabel}
+                </p>
               </div>
-              <div className="p-4 space-y-2">
-                <p className="text-sm font-semibold leading-snug">{galleryPreview.title}</p>
-                <p
-                  className="text-xs tabular-nums"
-                  style={{ color: palette.onSurfaceVariant }}
+              <button
+                type="button"
+                onClick={() => setPlayerTask(null)}
+                aria-label="Закрыть плеер"
+                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center hover:bg-white/5 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto studio-scroll">
+              {/* Interactive Video Viewport */}
+              <div className="relative aspect-video bg-black overflow-hidden">
+                <img
+                  src={playerTask.thumbnailUrl}
+                  alt={playerTask.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover transition-transform duration-1000"
+                  style={{
+                    transform: isPlaying ? 'scale(1.04)' : 'scale(1)',
+                  }}
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent flex flex-col justify-between p-3">
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setIsMuted((m) => !m)}
+                      aria-label={isMuted ? 'Включить звук' : 'Выключить звук'}
+                      className="w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center"
+                    >
+                      {isMuted ? (
+                        <VolumeX className="w-4 h-4" />
+                      ) : (
+                        <Volume2 className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setIsPlaying((p) => !p)}
+                        aria-label={isPlaying ? 'Пауза' : 'Воспроизвести'}
+                        className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: palette.primary,
+                          color: palette.onPrimary,
+                        }}
+                      >
+                        {isPlaying ? (
+                          <Pause className="w-4 h-4 fill-current" />
+                        ) : (
+                          <Play className="w-4 h-4 fill-current ml-0.5" />
+                        )}
+                      </button>
+
+                      <input
+                        type="range"
+                        min={0}
+                        max={playerTask.durationSeconds}
+                        value={currentPlaySec}
+                        onChange={(e) => setCurrentPlaySec(Number(e.target.value))}
+                        aria-label="Перемотка видео"
+                        className="flex-1 accent-current cursor-pointer h-1.5"
+                        style={{ color: palette.primary }}
+                      />
+
+                      <span className="text-[11px] text-white font-mono tabular-nums shrink-0">
+                        {formatSeconds(currentPlaySec)} / {playerTask.duration}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Description & Copy Actions */}
+              <div className="p-4 space-y-3">
+                <div
+                  className="rounded-[20px] p-4 space-y-3"
+                  style={{ backgroundColor: palette.surface }}
                 >
-                  {PLATFORM_LABELS[galleryPreview.platform]} · {galleryPreview.qualityLabel} ·{' '}
-                  {galleryPreview.sizeLabel}
-                </p>
-                <p className="text-[11px] font-mono break-all" style={{ color: palette.primary }}>
-                  {galleryPreview.albumPath}
-                </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold">Описание видео</p>
+                    <span className="text-[11px]" style={{ color: palette.onSurfaceVariant }}>
+                      {playerTask.author}
+                    </span>
+                  </div>
+
+                  <p
+                    className="text-xs leading-relaxed whitespace-pre-line select-text"
+                    style={{ color: palette.onSurfaceVariant }}
+                  >
+                    {playerTask.description}
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopyDescription(playerTask.description, `player-${playerTask.id}`)
+                    }
+                    className="w-full min-h-[44px] rounded-[14px] text-xs font-semibold flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
+                    style={{
+                      backgroundColor: palette.primaryContainer,
+                      color: palette.onPrimaryContainer,
+                    }}
+                  >
+                    {copiedDescKey === `player-${playerTask.id}` ? (
+                      <>
+                        <Check className="w-4 h-4" />
+                        <span>Описание скопировано</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4" />
+                        <span>Скопировать описание</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div
+                  className="rounded-[18px] px-4 py-3 space-y-1"
+                  style={{ backgroundColor: palette.surfaceLow }}
+                >
+                  <p className="text-[11px]" style={{ color: palette.onSurfaceVariant }}>
+                    Файл в галерее ({playerTask.sizeLabel})
+                  </p>
+                  <p className="text-[11px] font-mono break-all" style={{ color: palette.primary }}>
+                    {playerTask.albumPath}
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -942,7 +1309,10 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                setPlayerTask(null);
+                setActiveTab(tab.id);
+              }}
               className="flex flex-col items-center justify-center gap-1 min-h-[48px]"
             >
               <span

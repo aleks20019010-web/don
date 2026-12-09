@@ -159,13 +159,16 @@ async function startServer() {
         });
         if (response.ok) {
           const data = (await response.json()) as { title?: string; author_name?: string };
+          const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : `YouTube Video (${parsed.videoId})`;
+          const author = typeof data.author_name === 'string' && data.author_name.trim() ? data.author_name.trim() : 'YouTube Creator';
           res.json({
             ok: true,
             platform: 'youtube',
             videoId: parsed.videoId,
             canonicalUrl: parsed.canonicalUrl,
-            title: typeof data.title === 'string' && data.title.trim() ? data.title.trim() : `YouTube Video (${parsed.videoId})`,
-            author: typeof data.author_name === 'string' && data.author_name.trim() ? data.author_name.trim() : 'YouTube Creator',
+            title,
+            author,
+            description: `${title}\n\nКанал: ${author}\nИсточник: ${parsed.canonicalUrl}\nВ Android-приложении ClipVault полное описание подтягивается напрямую через yt-dlp --skip-download.`,
             duration: '04:32',
             liveMetadata: true,
             qualities,
@@ -182,6 +185,7 @@ async function startServer() {
         canonicalUrl: parsed.canonicalUrl,
         title: `YouTube · ${parsed.videoId}`,
         author: 'YouTube Channel',
+        description: `Видео с YouTube (${parsed.videoId}).\nСсылка: ${parsed.canonicalUrl}\nПоддерживает скачивание в 4K / 1080p MP4 с сохранением в Movies/ClipVault.`,
         duration: '04:32',
         liveMetadata: false,
         qualities,
@@ -199,16 +203,24 @@ async function startServer() {
         if (response.ok) {
           const data = (await response.json()) as {
             title?: string;
+            description?: string;
             duration?: number;
             author?: { name?: string };
           };
+          const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : `Rutube · ${parsed.videoId.slice(0, 8)}`;
+          const author = typeof data.author?.name === 'string' && data.author.name.trim() ? data.author.name.trim() : 'Rutube Автор';
+          const description =
+            typeof data.description === 'string' && data.description.trim()
+              ? data.description.trim()
+              : `${title}\nАвтор: ${author}\nСсылка: ${parsed.canonicalUrl}`;
           res.json({
             ok: true,
             platform: 'rutube',
             videoId: parsed.videoId,
             canonicalUrl: parsed.canonicalUrl,
-            title: typeof data.title === 'string' && data.title.trim() ? data.title.trim() : `Rutube · ${parsed.videoId.slice(0, 8)}`,
-            author: typeof data.author?.name === 'string' && data.author.name.trim() ? data.author.name.trim() : 'Rutube Автор',
+            title,
+            author,
+            description,
             duration: formatDuration(typeof data.duration === 'number' ? data.duration : 194),
             liveMetadata: true,
             qualities,
@@ -225,6 +237,7 @@ async function startServer() {
         canonicalUrl: parsed.canonicalUrl,
         title: `Rutube Видео · ${parsed.videoId.slice(0, 10)}`,
         author: 'Rutube Канал',
+        description: `Ролик Rutube (${parsed.videoId.slice(0, 10)}).\nСсылка: ${parsed.canonicalUrl}\nСохраняется в системную галерею в формате MP4 (H.264 + AAC).`,
         duration: '03:14',
         liveMetadata: false,
         qualities,
@@ -239,6 +252,7 @@ async function startServer() {
       canonicalUrl: parsed.canonicalUrl,
       title: `Instagram Reel · ${parsed.videoId}`,
       author: '@creator',
+      description: `Instagram Reel (${parsed.videoId}) · ${parsed.canonicalUrl}\n#reels #video #clipvault — описание готово к копированию в один клик.`,
       duration: '00:48',
       liveMetadata: false,
       qualities,

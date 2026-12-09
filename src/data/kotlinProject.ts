@@ -19,15 +19,12 @@ export const KOTLIN_PROJECT_FILES: KotlinSourceFile[] = [
     name: 'android-apk.yml',
     group: 'GitHub CI/CD',
     language: 'yaml',
-    summary: 'GitHub Actions: автоматическая сборка универсального и arm64 Debug APK при каждом push.',
+    summary: 'GitHub Actions: автосборка Debug и Release APK на каждый push в любую ветку или тег.',
     content: `name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
-    tags: [ 'v*' ]
   pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
@@ -52,21 +49,23 @@ jobs:
         with:
           gradle-version: 8.10.2
 
-      - name: Build Debug APKs
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Build Debug & Release APKs
+        run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ClipVault-APKs
-          path: app/build/outputs/apk/debug/*.apk
+          name: ClipVault-APKs-\${{ github.ref_name }}-\${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       - name: Publish GitHub Release on Tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/debug/*.apk
+          files: app/build/outputs/apk/release/*.apk
 `,
   },
   {
@@ -135,6 +134,7 @@ okhttp = "4.12.0"
 coil = "2.7.0"
 youtubedlAndroid = "0.17.2"
 serializationJson = "1.7.3"
+media3 = "1.5.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -147,6 +147,8 @@ androidx-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
 androidx-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 androidx-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
 androidx-material-icons = { group = "androidx.compose.material", name = "material-icons-extended" }
+androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
+androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
@@ -208,6 +210,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -253,6 +256,8 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui)
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
@@ -728,8 +733,16 @@ enum class VideoQuality(val id: String, val label: String, val maxHeight: Int?) 
 data class VideoMetadata(
     val title: String,
     val author: String,
+    val description: String,
     val durationSec: Long,
     val thumbnailUrl: String?
+)
+
+data class DownloadProgressUpdate(
+    val progress: Float,
+    val stageLabel: String,
+    val speedText: String,
+    val etaText: String
 )
 
 class VideoExtractorRepository(
@@ -742,6 +755,7 @@ class VideoExtractorRepository(
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val speedRegex = Regex("""(\\d+(?:\\.\\d+)?\\s*[KMG]i?B/s)""")
 
     suspend fun fetchMetadata(link: DetectedVideoLink): VideoMetadata = withContext(Dispatchers.IO) {
         if (link.platform == VideoPlatform.RUTUBE) {
@@ -753,9 +767,15 @@ class VideoExtractorRepository(
             addOption("--no-playlist")
         }
         val info = runCatching { YoutubeDL.getInstance().getInfo(request) }.getOrNull()
+        val title = info?.title ?: "\${link.platform.displayName} · \${link.videoId}"
+        val author = info?.uploader ?: link.platform.displayName
+        val description = info?.description?.takeIf { it.isNotBlank() }
+            ?: "$title\nАвтор: $author\nИсточник: \${link.canonicalUrl}"
+
         VideoMetadata(
-            title = info?.title ?: "\${link.platform.displayName} · \${link.videoId}",
-            author = info?.uploader ?: link.platform.displayName,
+            title = title,
+            author = author,
+            description = description,
             durationSec = (info?.duration ?: 0).toLong(),
             thumbnailUrl = info?.thumbnail
         )
@@ -764,7 +784,7 @@ class VideoExtractorRepository(
     suspend fun downloadAndSaveToGallery(
         link: DetectedVideoLink,
         quality: VideoQuality,
-        onProgress: (progressPercent: Float, statusText: String) -> Unit
+        onProgress: (DownloadProgressUpdate) -> Unit
     ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
             val cacheDir = File(context.cacheDir, "clipvault_tmp").apply { mkdirs() }
@@ -796,19 +816,42 @@ class VideoExtractorRepository(
                 }
             }
 
-            onProgress(0.05f, "Анализ потоков \${link.platform.displayName}...")
+            onProgress(
+                DownloadProgressUpdate(
+                    progress = 0.04f,
+                    stageLabel = "Анализ потоков \${link.platform.displayName}...",
+                    speedText = "Старт",
+                    etaText = ""
+                )
+            )
 
             YoutubeDL.getInstance().execute(request, safePrefix) { progress, etaInSeconds, line ->
                 val normalized = (progress / 100f).coerceIn(0.05f, 0.94f)
-                val etaText = if (etaInSeconds > 0) " · \${etaInSeconds}с" else ""
-                onProgress(normalized, "Загрузка \${(progress).toInt()}%$etaText")
+                val speed = speedRegex.find(line)?.value ?: ""
+                val eta = if (etaInSeconds > 0) "~\${etaInSeconds}с" else ""
+                val stage = if (progress >= 98f) "Сборка MP4 (FFmpeg)..." else "Загрузка видеопотока..."
+                onProgress(
+                    DownloadProgressUpdate(
+                        progress = normalized,
+                        stageLabel = stage,
+                        speedText = speed,
+                        etaText = eta
+                    )
+                )
             }
 
             val downloadedFile = cacheDir.listFiles()
                 ?.firstOrNull { it.name.startsWith(safePrefix) && it.length() > 0 }
                 ?: error("Итоговый медиафайл не найден после обработки")
 
-            onProgress(0.96f, "Сохранение в галерею...")
+            onProgress(
+                DownloadProgressUpdate(
+                    progress = 0.96f,
+                    stageLabel = "Сохранение в галерею...",
+                    speedText = "MediaStore",
+                    etaText = ""
+                )
+            )
 
             val isAudio = quality == VideoQuality.AUDIO_M4A
             val savedUri = gallerySaver.saveToPublicGallery(
@@ -818,7 +861,14 @@ class VideoExtractorRepository(
             )
 
             downloadedFile.delete()
-            onProgress(1f, "Сохранено в галерею")
+            onProgress(
+                DownloadProgressUpdate(
+                    progress = 1f,
+                    stageLabel = "Сохранено в галерею",
+                    speedText = "Готово",
+                    etaText = ""
+                )
+            )
             savedUri
         }
     }
@@ -832,9 +882,14 @@ class VideoExtractorRepository(
             if (!resp.isSuccessful) return null
             val body = resp.body?.string() ?: return null
             val root = json.parseToJsonElement(body).jsonObject
+            val title = root["title"]?.jsonPrimitive?.content ?: "Rutube Видео"
+            val author = root["author"]?.jsonObject?.get("name")?.jsonPrimitive?.content ?: "Rutube"
+            val desc = root["description"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                ?: "$title\nАвтор: $author"
             return VideoMetadata(
-                title = root["title"]?.jsonPrimitive?.content ?: "Rutube Видео",
-                author = root["author"]?.jsonObject?.get("name")?.jsonPrimitive?.content ?: "Rutube",
+                title = title,
+                author = author,
+                description = desc,
                 durationSec = root["duration"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
                 thumbnailUrl = root["thumbnail_url"]?.jsonPrimitive?.content
             )
@@ -1032,10 +1087,14 @@ import java.util.UUID
 data class DownloadTaskUi(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
+    val author: String = "",
+    val description: String = "",
     val platform: VideoPlatform,
     val quality: VideoQuality,
     val progress: Float = 0f,
-    val statusText: String = "В очереди",
+    val stageLabel: String = "Подготовка...",
+    val speedText: String = "",
+    val etaText: String = "",
     val isCompleted: Boolean = false,
     val error: String? = null,
     val galleryUri: Uri? = null,
@@ -1050,7 +1109,8 @@ data class MainUiState(
     val selectedQuality: VideoQuality = VideoQuality.FHD_1080,
     val autoDetectClipboard: Boolean = true,
     val themeSeed: ThemeSeed = ThemeSeed.DYNAMIC,
-    val tasks: List<DownloadTaskUi> = emptyList()
+    val tasks: List<DownloadTaskUi> = emptyList(),
+    val activePlayerTask: DownloadTaskUi? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -1089,6 +1149,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openPlayer(task: DownloadTaskUi) {
+        _uiState.update { it.copy(activePlayerTask = task) }
+    }
+
+    fun closePlayer() {
+        _uiState.update { it.copy(activePlayerTask = null) }
+    }
+
     fun selectQuality(quality: VideoQuality) {
         _uiState.update { it.copy(selectedQuality = quality) }
     }
@@ -1125,6 +1193,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val task = DownloadTaskUi(
             title = meta?.title ?: "\${link.platform.displayName} · \${link.videoId}",
+            author = meta?.author ?: link.platform.displayName,
+            description = meta?.description ?: link.canonicalUrl,
             platform = link.platform,
             quality = quality,
             thumbnailUrl = meta?.thumbnailUrl
@@ -1141,8 +1211,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { ContextCompat.startForegroundService(app, serviceIntent) }
 
             try {
-                val result = repository.downloadAndSaveToGallery(link, quality) { progress, status ->
-                    val percent = (progress * 100).toInt().coerceIn(0, 100)
+                val result = repository.downloadAndSaveToGallery(link, quality) { update ->
+                    val percent = (update.progress * 100).toInt().coerceIn(0, 100)
                     runCatching {
                         app.startService(
                             Intent(app, DownloadForegroundService::class.java).apply {
@@ -1154,8 +1224,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { state ->
                         state.copy(
                             tasks = state.tasks.map { item ->
-                                if (item.id == task.id) item.copy(progress = progress, statusText = status)
-                                else item
+                                if (item.id == task.id) {
+                                    item.copy(
+                                        progress = update.progress,
+                                        stageLabel = update.stageLabel,
+                                        speedText = update.speedText,
+                                        etaText = update.etaText
+                                    )
+                                } else item
                             }
                         )
                     }
@@ -1169,7 +1245,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     item.copy(
                                         progress = 1f,
                                         isCompleted = true,
-                                        statusText = "В галерее · Movies/ClipVault",
+                                        stageLabel = "Сохранено в Movies/ClipVault",
+                                        speedText = "Готово",
+                                        etaText = "",
                                         galleryUri = uri
                                     )
                                 } else item
@@ -1183,7 +1261,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 if (item.id == task.id) {
                                     item.copy(
                                         error = err.localizedMessage ?: "Ошибка загрузки",
-                                        statusText = "Сбой загрузки"
+                                        stageLabel = "Сбой загрузки"
                                     )
                                 } else item
                             }
@@ -1235,6 +1313,7 @@ import com.clipvault.app.ui.MainViewModel
 import com.clipvault.app.ui.screens.ClipboardPromptSheet
 import com.clipvault.app.ui.screens.GalleryScreen
 import com.clipvault.app.ui.screens.HomeScreen
+import com.clipvault.app.ui.screens.InAppVideoPlayerSheet
 import com.clipvault.app.ui.screens.SettingsScreen
 import com.clipvault.app.ui.theme.ClipVaultTheme
 
@@ -1287,11 +1366,13 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.padding(innerPadding),
                             onUrlChange = viewModel::onUrlInputChange,
                             onInspectClick = viewModel::inspectManualUrl,
-                            onCheckClipboard = viewModel::onWindowFocusGained
+                            onCheckClipboard = viewModel::onWindowFocusGained,
+                            onOpenPlayer = viewModel::openPlayer
                         )
                         1 -> GalleryScreen(
                             tasks = state.tasks.filter { it.isCompleted },
-                            modifier = Modifier.padding(innerPadding)
+                            modifier = Modifier.padding(innerPadding),
+                            onOpenPlayer = viewModel::openPlayer
                         )
                         else -> SettingsScreen(
                             state = state,
@@ -1310,6 +1391,13 @@ class MainActivity : ComponentActivity() {
                             onSelectQuality = viewModel::selectQuality,
                             onConfirmDownload = viewModel::startDownloadFromPrompt,
                             onDismiss = viewModel::dismissClipboardPrompt
+                        )
+                    }
+
+                    state.activePlayerTask?.let { playerTask ->
+                        InAppVideoPlayerSheet(
+                            task = playerTask,
+                            onDismiss = viewModel::closePlayer
                         )
                     }
                 }
@@ -1357,22 +1445,29 @@ class MainActivity : ComponentActivity() {
     name: 'HomeScreen.kt',
     group: 'Jetpack Compose UI',
     language: 'kotlin',
-    summary: 'Главный экран загрузок, окно предпросмотра ссылки из буфера обмена (ModalBottomSheet) и выбор качества.',
+    summary: 'Главный экран, подробная полоса загрузки с процентами/скоростью и предпросмотр с копированием описания.',
     content: `package com.clipvault.app.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -1388,7 +1483,8 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     onUrlChange: (String) -> Unit,
     onInspectClick: () -> Unit,
-    onCheckClipboard: () -> Unit
+    onCheckClipboard: () -> Unit,
+    onOpenPlayer: (DownloadTaskUi) -> Unit
 ) {
     LazyColumn(
         modifier = modifier
@@ -1469,14 +1565,21 @@ fun HomeScreen(
                 )
             }
             items(state.tasks, key = { it.id }) { task ->
-                DownloadTaskCard(task)
+                DownloadTaskCard(task = task, onOpenPlayer = onOpenPlayer)
             }
         }
     }
 }
 
 @Composable
-private fun DownloadTaskCard(task: DownloadTaskUi) {
+private fun DownloadTaskCard(
+    task: DownloadTaskUi,
+    onOpenPlayer: (DownloadTaskUi) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val percent = (task.progress * 100).toInt().coerceIn(0, 100)
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1493,17 +1596,76 @@ private fun DownloadTaskCard(task: DownloadTaskUi) {
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "\${task.platform.displayName} · \${task.quality.label} · \${task.statusText}",
+                text = "\${task.platform.displayName} · \${task.quality.label}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
             if (!task.isCompleted && task.error == null) {
-                LinearProgressIndicator(
-                    progress = { task.progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = task.stageLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "$percent%",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { task.progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                    )
+                    if (task.speedText.isNotEmpty() || task.etaText.isNotEmpty()) {
+                        Text(
+                            text = listOf(task.speedText, task.etaText)
+                                .filter { it.isNotEmpty() }
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else if (task.isCompleted) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = { onOpenPlayer(task) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Смотреть")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(task.description))
+                            Toast.makeText(context, "Описание скопировано", Toast.LENGTH_SHORT).show()
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Описание")
+                    }
+                }
+            } else if (task.error != null) {
+                Text(
+                    text = task.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
                 )
             }
         }
@@ -1521,6 +1683,9 @@ fun ClipboardPromptSheet(
     onConfirmDownload: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -1530,7 +1695,7 @@ fun ClipboardPromptSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
                 text = "Найдена ссылка в буфере обмена",
@@ -1567,6 +1732,47 @@ fun ClipboardPromptSheet(
                             text = "\${link.platform.displayName} · \${metadata?.author ?: link.videoId}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            metadata?.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Описание ролика",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(desc))
+                                    Toast.makeText(context, "Описание скопировано", Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Text("Копировать")
+                            }
+                        }
+                        Text(
+                            text = desc,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1626,24 +1832,40 @@ fun ClipboardPromptSheet(
   },
   {
     path: 'ClipVault-Android/app/src/main/java/com/clipvault/app/ui/screens/GalleryScreen.kt',
-    name: 'GalleryScreen.kt & SettingsScreen.kt',
+    name: 'GalleryScreen.kt & InAppPlayer',
     group: 'Jetpack Compose UI',
     language: 'kotlin',
-    summary: 'Экран сохранённых видео с открытием в системной галерее и экран настроек Dynamic Color Material You.',
+    summary: 'Галерея, встроенный видеоплеер на Jetpack Media3 (ExoPlayer) и копирование описания внутри приложения.',
     content: `package com.clipvault.app.ui.screens
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import com.clipvault.app.ui.DownloadTaskUi
 import com.clipvault.app.ui.MainUiState
 import com.clipvault.app.ui.theme.ThemeSeed
@@ -1651,10 +1873,9 @@ import com.clipvault.app.ui.theme.ThemeSeed
 @Composable
 fun GalleryScreen(
     tasks: List<DownloadTaskUi>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenPlayer: (DownloadTaskUi) -> Unit
 ) {
-    val context = LocalContext.current
-
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -1682,7 +1903,7 @@ fun GalleryScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Скачанные ролики появятся здесь и в системной галерее Android.",
+                        text = "Скачанные ролики появятся здесь: их можно смотреть прямо в приложении или в системной галерее.",
                         modifier = Modifier.padding(20.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1692,32 +1913,151 @@ fun GalleryScreen(
 
         items(tasks, key = { it.id }) { item ->
             Surface(
-                onClick = {
-                    item.galleryUri?.let { uri ->
+                onClick = { onOpenPlayer(item) },
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "\${item.platform.displayName} · \${item.quality.label}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    FilledTonalIconButton(onClick = { onOpenPlayer(item) }) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Смотреть")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InAppVideoPlayerSheet(
+    task: DownloadTaskUi,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+
+    val exoPlayer = remember(task.galleryUri) {
+        ExoPlayer.Builder(context).build().apply {
+            task.galleryUri?.let { uri ->
+                setMediaItem(MediaItem.fromUri(uri))
+                prepare()
+                playWhenReady = true
+            }
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        onDispose { exoPlayer.release() }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            if (task.galleryUri != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            player = exoPlayer
+                            useController = true
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(18.dp))
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(text = task.title, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = "\${task.platform.displayName} · \${task.quality.label}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Описание видео",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = task.description.ifBlank { "Описание отсутствует" },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Button(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(task.description))
+                            Toast.makeText(context, "Описание скопировано", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Скопировать описание")
+                    }
+                }
+            }
+
+            task.galleryUri?.let { uri ->
+                OutlinedButton(
+                    onClick = {
                         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(uri, "video/mp4")
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         context.startActivity(viewIntent)
-                    }
-                },
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "\${item.platform.displayName} · \${item.quality.label}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Открыть в системной галерее")
                 }
             }
         }
