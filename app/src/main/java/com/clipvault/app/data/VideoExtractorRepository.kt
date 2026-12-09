@@ -61,9 +61,7 @@ class VideoExtractorRepository(
         val title = info?.title ?: "${link.platform.displayName} · ${link.videoId}"
         val author = info?.uploader ?: link.platform.displayName
         val description = info?.description?.takeIf { it.isNotBlank() }
-            ?: "$title
-Автор: $author
-Источник: ${link.canonicalUrl}"
+            ?: "$title\nАвтор: $author\nИсточник: ${link.canonicalUrl}"
 
         VideoMetadata(
             title = title,
@@ -178,8 +176,7 @@ class VideoExtractorRepository(
             val title = root["title"]?.jsonPrimitive?.content ?: "Rutube Видео"
             val author = root["author"]?.jsonObject?.get("name")?.jsonPrimitive?.content ?: "Rutube"
             val desc = root["description"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
-                ?: "$title
-Автор: $author"
+                ?: "$title\nАвтор: $author"
             return VideoMetadata(
                 title = title,
                 author = author,
