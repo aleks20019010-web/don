@@ -19,11 +19,9 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Accept Android SDK licenses
-        run: yes | $ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager --licenses || true
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
 
       - name: Setup Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
@@ -31,7 +29,13 @@ jobs:
           gradle-version: 8.10.2
 
       - name: Build Debug & Release APKs
-        run: ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+          else
+            gradle assembleDebug assembleRelease --no-daemon --stacktrace
+          fi
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
