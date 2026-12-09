@@ -1,0 +1,214 @@
+package com.clipvault.app.ui
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.clipvault.app.data.ClipboardLinkMonitor
+import com.clipvault.app.data.DetectedVideoLink
+import com.clipvault.app.data.DownloadForegroundService
+import com.clipvault.app.data.GalleryMediaSaver
+import com.clipvault.app.data.VideoExtractorRepository
+import com.clipvault.app.data.VideoMetadata
+import com.clipvault.app.data.VideoPlatform
+import com.clipvault.app.data.VideoQuality
+import com.clipvault.app.ui.theme.ThemeSeed
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+data class DownloadTaskUi(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val author: String = "",
+    val description: String = "",
+    val platform: VideoPlatform,
+    val quality: VideoQuality,
+    val progress: Float = 0f,
+    val stageLabel: String = "Подготовка...",
+    val speedText: String = "",
+    val etaText: String = "",
+    val isCompleted: Boolean = false,
+    val error: String? = null,
+    val galleryUri: Uri? = null,
+    val thumbnailUrl: String? = null
+)
+
+data class MainUiState(
+    val inputUrl: String = "",
+    val clipboardPromptLink: DetectedVideoLink? = null,
+    val clipboardMetadata: VideoMetadata? = null,
+    val isLoadingMetadata: Boolean = false,
+    val selectedQuality: VideoQuality = VideoQuality.FHD_1080,
+    val autoDetectClipboard: Boolean = true,
+    val themeSeed: ThemeSeed = ThemeSeed.DYNAMIC,
+    val tasks: List<DownloadTaskUi> = emptyList(),
+    val activePlayerTask: DownloadTaskUi? = null
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val clipboardMonitor = ClipboardLinkMonitor(application)
+    private val gallerySaver = GalleryMediaSaver(application)
+    private val repository = VideoExtractorRepository(application, gallerySaver)
+
+    private val _uiState = MutableStateFlow(MainUiState())
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    fun onUrlInputChange(value: String) {
+        _uiState.update { it.copy(inputUrl = value) }
+    }
+
+    fun onWindowFocusGained() {
+        if (!_uiState.value.autoDetectClipboard) return
+        val freshLink = clipboardMonitor.inspectClipboardIfFresh() ?: return
+        presentDownloadPrompt(freshLink)
+    }
+
+    fun onSharedTextReceived(sharedText: String) {
+        val link = ClipboardLinkMonitor.extractSupportedLink(sharedText) ?: return
+        clipboardMonitor.markHandled(link.canonicalUrl)
+        presentDownloadPrompt(link)
+    }
+
+    fun inspectManualUrl() {
+        val link = ClipboardLinkMonitor.extractSupportedLink(_uiState.value.inputUrl) ?: return
+        presentDownloadPrompt(link)
+    }
+
+    fun dismissClipboardPrompt() {
+        _uiState.update {
+            it.copy(clipboardPromptLink = null, clipboardMetadata = null, isLoadingMetadata = false)
+        }
+    }
+
+    fun openPlayer(task: DownloadTaskUi) {
+        _uiState.update { it.copy(activePlayerTask = task) }
+    }
+
+    fun closePlayer() {
+        _uiState.update { it.copy(activePlayerTask = null) }
+    }
+
+    fun selectQuality(quality: VideoQuality) {
+        _uiState.update { it.copy(selectedQuality = quality) }
+    }
+
+    fun setAutoDetectClipboard(enabled: Boolean) {
+        _uiState.update { it.copy(autoDetectClipboard = enabled) }
+    }
+
+    fun setThemeSeed(seed: ThemeSeed) {
+        _uiState.update { it.copy(themeSeed = seed) }
+    }
+
+    private fun presentDownloadPrompt(link: DetectedVideoLink) {
+        _uiState.update {
+            it.copy(
+                clipboardPromptLink = link,
+                clipboardMetadata = null,
+                isLoadingMetadata = true
+            )
+        }
+        viewModelScope.launch {
+            val meta = runCatching { repository.fetchMetadata(link) }.getOrNull()
+            _uiState.update {
+                it.copy(clipboardMetadata = meta, isLoadingMetadata = false)
+            }
+        }
+    }
+
+    fun startDownloadFromPrompt() {
+        val link = _uiState.value.clipboardPromptLink ?: return
+        val meta = _uiState.value.clipboardMetadata
+        val quality = _uiState.value.selectedQuality
+        dismissClipboardPrompt()
+
+        val task = DownloadTaskUi(
+            title = meta?.title ?: "${link.platform.displayName} · ${link.videoId}",
+            author = meta?.author ?: link.platform.displayName,
+            description = meta?.description ?: link.canonicalUrl,
+            platform = link.platform,
+            quality = quality,
+            thumbnailUrl = meta?.thumbnailUrl
+        )
+
+        _uiState.update { it.copy(tasks = listOf(task) + it.tasks, inputUrl = "") }
+
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val serviceIntent = Intent(app, DownloadForegroundService::class.java).apply {
+                putExtra(DownloadForegroundService.EXTRA_TITLE, task.title)
+                putExtra(DownloadForegroundService.EXTRA_PROGRESS, 0)
+            }
+            runCatching { ContextCompat.startForegroundService(app, serviceIntent) }
+
+            try {
+                val result = repository.downloadAndSaveToGallery(link, quality) { update ->
+                    val percent = (update.progress * 100).toInt().coerceIn(0, 100)
+                    runCatching {
+                        app.startService(
+                            Intent(app, DownloadForegroundService::class.java).apply {
+                                putExtra(DownloadForegroundService.EXTRA_TITLE, task.title)
+                                putExtra(DownloadForegroundService.EXTRA_PROGRESS, percent)
+                            }
+                        )
+                    }
+                    _uiState.update { state ->
+                        state.copy(
+                            tasks = state.tasks.map { item ->
+                                if (item.id == task.id) {
+                                    item.copy(
+                                        progress = update.progress,
+                                        stageLabel = update.stageLabel,
+                                        speedText = update.speedText,
+                                        etaText = update.etaText
+                                    )
+                                } else item
+                            }
+                        )
+                    }
+                }
+
+                result.onSuccess { uri ->
+                    _uiState.update { state ->
+                        state.copy(
+                            tasks = state.tasks.map { item ->
+                                if (item.id == task.id) {
+                                    item.copy(
+                                        progress = 1f,
+                                        isCompleted = true,
+                                        stageLabel = "Сохранено в Movies/ClipVault",
+                                        speedText = "Готово",
+                                        etaText = "",
+                                        galleryUri = uri
+                                    )
+                                } else item
+                            }
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.update { state ->
+                        state.copy(
+                            tasks = state.tasks.map { item ->
+                                if (item.id == task.id) {
+                                    item.copy(
+                                        error = err.localizedMessage ?: "Ошибка загрузки",
+                                        stageLabel = "Сбой загрузки"
+                                    )
+                                } else item
+                            }
+                        )
+                    }
+                }
+            } finally {
+                app.stopService(Intent(app, DownloadForegroundService::class.java))
+            }
+        }
+    }
+}
