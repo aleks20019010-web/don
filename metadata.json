@@ -1,0 +1,6 @@
+{
+  "name": "ClipVault",
+  "description": "Material You Dark Kotlin Android видео-загрузчик для YouTube, Instagram и Rutube с авто-буфером обмена и сохранением в галерею",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
