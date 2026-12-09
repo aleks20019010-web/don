@@ -15,17 +15,14 @@ export interface KotlinSourceFile {
 
 export const KOTLIN_PROJECT_FILES: KotlinSourceFile[] = [
   {
-    path: 'ClipVault-Android/.github/workflows/android-apk.yml',
+    path: '.github/workflows/android-apk.yml',
     name: 'android-apk.yml',
     group: 'GitHub CI/CD',
     language: 'yaml',
     summary: 'GitHub Actions: автосборка Debug и Release APK на каждый push в любую ветку или тег.',
     content: `name: Build Android APK
 
-on:
-  push:
-  pull_request:
-  workflow_dispatch:
+on: [push, pull_request, workflow_dispatch]
 
 permissions:
   contents: write
@@ -43,6 +40,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Setup Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
@@ -69,7 +69,7 @@ jobs:
 `,
   },
   {
-    path: 'ClipVault-Android/gradle.properties',
+    path: 'gradle.properties',
     name: 'gradle.properties',
     group: 'Gradle & Manifest',
     language: 'properties',
@@ -83,7 +83,7 @@ kotlin.code.style=official
 `,
   },
   {
-    path: 'ClipVault-Android/settings.gradle.kts',
+    path: 'settings.gradle.kts',
     name: 'settings.gradle.kts',
     group: 'Gradle & Manifest',
     language: 'kotlin',
@@ -116,7 +116,7 @@ include(":app")
 `,
   },
   {
-    path: 'ClipVault-Android/gradle/libs.versions.toml',
+    path: 'gradle/libs.versions.toml',
     name: 'libs.versions.toml',
     group: 'Gradle & Manifest',
     language: 'toml',
@@ -164,7 +164,7 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 `,
   },
   {
-    path: 'ClipVault-Android/build.gradle.kts',
+    path: 'build.gradle.kts',
     name: 'build.gradle.kts (root)',
     group: 'Gradle & Manifest',
     language: 'kotlin',
@@ -178,7 +178,7 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 `,
   },
   {
-    path: 'ClipVault-Android/app/build.gradle.kts',
+    path: 'app/build.gradle.kts',
     name: 'app/build.gradle.kts',
     group: 'Gradle & Manifest',
     language: 'kotlin',
@@ -271,7 +271,7 @@ dependencies {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/AndroidManifest.xml',
+    path: 'app/src/main/AndroidManifest.xml',
     name: 'AndroidManifest.xml',
     group: 'Gradle & Manifest',
     language: 'xml',
@@ -329,7 +329,7 @@ dependencies {
 `,
   },
   {
-    path: 'ClipVault-Android/app/proguard-rules.pro',
+    path: 'app/proguard-rules.pro',
     name: 'proguard-rules.pro',
     group: 'Gradle & Manifest',
     language: 'properties',
@@ -340,7 +340,7 @@ dependencies {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/res/values/strings.xml',
+    path: 'app/src/main/res/values/strings.xml',
     name: 'res/values/strings.xml',
     group: 'Gradle & Manifest',
     language: 'xml',
@@ -352,7 +352,7 @@ dependencies {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/res/drawable/ic_launcher_background.xml',
+    path: 'app/src/main/res/drawable/ic_launcher_background.xml',
     name: 'ic_launcher_background.xml',
     group: 'Gradle & Manifest',
     language: 'xml',
@@ -370,7 +370,7 @@ dependencies {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/res/drawable/ic_launcher_foreground.xml',
+    path: 'app/src/main/res/drawable/ic_launcher_foreground.xml',
     name: 'ic_launcher_foreground.xml',
     group: 'Gradle & Manifest',
     language: 'xml',
@@ -388,7 +388,7 @@ dependencies {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
+    path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
     name: 'mipmap/ic_launcher.xml',
     group: 'Gradle & Manifest',
     language: 'xml',
@@ -402,7 +402,7 @@ dependencies {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml',
+    path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml',
     name: 'mipmap/ic_launcher_round.xml',
     group: 'Gradle & Manifest',
     language: 'xml',
@@ -416,7 +416,7 @@ dependencies {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/java/com/clipvault/app/ClipVaultApp.kt',
+    path: 'app/src/main/java/com/clipvault/app/ClipVaultApp.kt',
     name: 'ClipVaultApp.kt',
     group: 'Data & MediaStore',
     language: 'kotlin',
@@ -456,7 +456,7 @@ class ClipVaultApp : Application() {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/java/com/clipvault/app/ui/theme/Theme.kt',
+    path: 'app/src/main/java/com/clipvault/app/ui/theme/Theme.kt',
     name: 'Theme.kt',
     group: 'Material You Theme',
     language: 'kotlin',
@@ -586,7 +586,7 @@ fun ClipVaultTheme(
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/java/com/clipvault/app/data/ClipboardLinkMonitor.kt',
+    path: 'app/src/main/java/com/clipvault/app/data/ClipboardLinkMonitor.kt',
     name: 'ClipboardLinkMonitor.kt',
     group: 'Data & MediaStore',
     language: 'kotlin',
@@ -702,7 +702,7 @@ class ClipboardLinkMonitor(private val context: Context) {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/java/com/clipvault/app/data/VideoExtractorRepository.kt',
+    path: 'app/src/main/java/com/clipvault/app/data/VideoExtractorRepository.kt',
     name: 'VideoExtractorRepository.kt',
     group: 'Data & MediaStore',
     language: 'kotlin',
@@ -899,7 +899,7 @@ class VideoExtractorRepository(
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/java/com/clipvault/app/data/GalleryMediaSaver.kt',
+    path: 'app/src/main/java/com/clipvault/app/data/GalleryMediaSaver.kt',
     name: 'GalleryMediaSaver.kt',
     group: 'Data & MediaStore',
     language: 'kotlin',
@@ -993,7 +993,7 @@ class GalleryMediaSaver(private val context: Context) {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/java/com/clipvault/app/data/DownloadForegroundService.kt',
+    path: 'app/src/main/java/com/clipvault/app/data/DownloadForegroundService.kt',
     name: 'DownloadForegroundService.kt',
     group: 'Data & MediaStore',
     language: 'kotlin',
@@ -1055,7 +1055,7 @@ class DownloadForegroundService : Service() {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/java/com/clipvault/app/ui/MainViewModel.kt',
+    path: 'app/src/main/java/com/clipvault/app/ui/MainViewModel.kt',
     name: 'MainViewModel.kt',
     group: 'Jetpack Compose UI',
     language: 'kotlin',
@@ -1277,7 +1277,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/java/com/clipvault/app/MainActivity.kt',
+    path: 'app/src/main/java/com/clipvault/app/MainActivity.kt',
     name: 'MainActivity.kt',
     group: 'Jetpack Compose UI',
     language: 'kotlin',
@@ -1441,7 +1441,7 @@ class MainActivity : ComponentActivity() {
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/java/com/clipvault/app/ui/screens/HomeScreen.kt',
+    path: 'app/src/main/java/com/clipvault/app/ui/screens/HomeScreen.kt',
     name: 'HomeScreen.kt',
     group: 'Jetpack Compose UI',
     language: 'kotlin',
@@ -1831,7 +1831,7 @@ fun ClipboardPromptSheet(
 `,
   },
   {
-    path: 'ClipVault-Android/app/src/main/java/com/clipvault/app/ui/screens/GalleryScreen.kt',
+    path: 'app/src/main/java/com/clipvault/app/ui/screens/GalleryScreen.kt',
     name: 'GalleryScreen.kt & InAppPlayer',
     group: 'Jetpack Compose UI',
     language: 'kotlin',
@@ -2145,7 +2145,7 @@ fun SettingsScreen(
 `,
   },
   {
-    path: 'ClipVault-Android/README.md',
+    path: 'README.md',
     name: 'README.md',
     group: 'Docs',
     language: 'markdown',
@@ -2161,13 +2161,13 @@ fun SettingsScreen(
 4. **Меню «Поделиться»**: можно отправить ссылку напрямую из приложений YouTube, Instagram или Rutube в ClipVault.
 
 ## Сборка APK на GitHub Actions (без Android Studio)
-1. Распакуйте архив и загрузите **содержимое** папки \`ClipVault-Android\` в корень вашего репозитория на GitHub (чтобы папка \`.github/workflows\` находилась в корне репозитория).
-2. После \`git push\` откройте вкладку **Actions → Build Android APK**.
-3. Скачайте собранный файл из секции **Artifacts → ClipVault-APKs** (\`app-arm64-v8a-debug.apk\` для современных телефонов или \`app-universal-debug.apk\`).
+1. Распакуйте архив так, чтобы файл \`.github/workflows/android-apk.yml\` лежал **строго в корне репозитория** (не внутри подпапки).
+2. Запушьте код через \`git add . && git commit -m "init" && git push\` (если загружаете через браузер, перетащите скрытую папку \`.github\` отдельно или создайте файл \`.github/workflows/android-apk.yml\` через **Add file → Create new file**, иначе браузер пропускает папки с точкой).
+3. Сразу после пуша откройте вкладку **Actions → Build Android APK** и скачайте APK из секции **Artifacts**.
 4. При создании тега вида \`v1.0.0\` APK автоматически прикрепится в **GitHub Releases**.
 
 ## Локальная сборка в Android Studio
-1. Откройте папку \`ClipVault-Android\` в **Android Studio Ladybug (2024.2)** или новее.
+1. Откройте распакованную папку проекта в **Android Studio Ladybug (2024.2)** или новее.
 2. Дождитесь синхронизации Gradle и нажмите **Run** (\`Shift + F10\`).
 `,
   },

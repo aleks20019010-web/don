@@ -322,12 +322,12 @@ export default function App() {
               Автосборка APK на GitHub Actions
             </h2>
             <p className="text-sm text-[#CAC4D0] leading-relaxed">
-              В архив уже включены <code className="text-xs text-white">.github/workflows/android-apk.yml</code>,{' '}
-              <code className="text-xs text-white">gradle.properties</code>, правила R8 и векторные ресурсы
-              иконки. Распакуйте архив и загрузите содержимое папки{' '}
-              <code className="text-xs text-white">ClipVault-Android</code> в корень репозитория: при
-              каждом <code className="text-xs text-white">git push</code> GitHub соберёт готовый APK в
-              разделе <strong>Actions → ClipVault-APKs</strong>.
+              Все файлы в ZIP теперь лежат сразу в корне проекта, включая{' '}
+              <code className="text-xs text-white">.github/workflows/android-apk.yml</code> и{' '}
+              <code className="text-xs text-white">gradle.properties</code>. Отправьте проект в
+              репозиторий через <code className="text-xs text-white">git push</code> (важно: папка{' '}
+              <code className="text-xs text-white">.github</code> должна оказаться в корне
+              репозитория) — сборка запустится автоматически в разделе <strong>Actions</strong>.
             </p>
             <div className="pt-1 flex flex-wrap items-center gap-4">
               <button

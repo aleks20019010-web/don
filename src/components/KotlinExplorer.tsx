@@ -13,7 +13,7 @@ const GROUPS: KotlinSourceFile['group'][] = [
 
 export const KotlinExplorer: React.FC = () => {
   const [selectedPath, setSelectedPath] = useState<string>(
-    'ClipVault-Android/app/src/main/java/com/clipvault/app/data/ClipboardLinkMonitor.kt'
+    '.github/workflows/android-apk.yml'
   );
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
 
