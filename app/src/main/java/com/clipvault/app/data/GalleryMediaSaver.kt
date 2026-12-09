@@ -71,14 +71,20 @@ class GalleryMediaSaver(private val context: Context) {
     fun saveToPublicGallery(
         sourceFile: File,
         displayName: String,
-        isAudio: Boolean
+        isAudio: Boolean,
+        folderSubdir: String? = null
     ): Uri {
         val resolver = context.contentResolver
         val mimeType = if (isAudio) "audio/mp4" else "video/mp4"
-        val relativeDir = if (isAudio) {
-            "${Environment.DIRECTORY_MUSIC}/ClipVault"
+        val cleanSubdir = folderSubdir
+            ?.trim()
+            ?.replace(Regex("[^a-zA-Z0-9_-]"), "")
+            ?.takeIf { it.isNotEmpty() }
+        val baseDir = if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
+        val relativeDir = if (cleanSubdir != null) {
+            "$baseDir/ClipVault/$cleanSubdir"
         } else {
-            "${Environment.DIRECTORY_MOVIES}/ClipVault"
+            "$baseDir/ClipVault"
         }
 
         val collectionUri = if (isAudio) {
@@ -124,10 +130,13 @@ class GalleryMediaSaver(private val context: Context) {
             }
         } else {
             @Suppress("DEPRECATION")
-            val publicRoot = Environment.getExternalStoragePublicDirectory(
-                if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
-            )
-            val targetDir = File(publicRoot, "ClipVault").apply { mkdirs() }
+            val publicRoot = Environment.getExternalStoragePublicDirectory(baseDir)
+            val clipVaultRoot = File(publicRoot, "ClipVault")
+            val targetDir = if (cleanSubdir != null) {
+                File(clipVaultRoot, cleanSubdir)
+            } else {
+                clipVaultRoot
+            }.apply { mkdirs() }
             val targetFile = File(targetDir, displayName)
             sourceFile.copyTo(targetFile, overwrite = true)
 

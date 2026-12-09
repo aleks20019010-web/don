@@ -111,10 +111,11 @@ const FRAGMENT_SHADER = `
     float ridge2 = pow(clamp(1.0 - w2, 0.0, 1.0), 7.5);
     float veins = (ridge1 * 0.58 + ridge2 * 0.40);
 
-    float angle = atan(p.y, p.x);
-    float rays = pow(0.5 + 0.5 * sin(angle * 5.0 + t * 0.5), 4.0) * 0.14;
-
     float dist = length(p);
+    float angle = atan(p.y, p.x);
+    float radialFade = smoothstep(0.08, 0.58, dist);
+    float rays = pow(0.5 + 0.5 * sin(angle * 5.0 + r.x * 0.6 + t * 0.5), 3.0) * 0.10 * radialFade;
+
     float vignette = 1.0 - smoothstep(0.32, 1.35, dist) * 0.38;
 
     vec3 darkResult = (baseCol * (0.48 + rays) + mix(baseCol, vec3(1.0), 0.52) * veins * 0.78) * vignette;

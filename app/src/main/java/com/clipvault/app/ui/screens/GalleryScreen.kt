@@ -13,17 +13,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,22 +35,37 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.clipvault.app.data.LocalMediaStats
+import com.clipvault.app.data.MediaToolAction
+import com.clipvault.app.data.VideoQuality
 import com.clipvault.app.ui.DownloadTaskUi
 import com.clipvault.app.ui.MainUiState
 import com.clipvault.app.ui.theme.LocalNeonPalette
 import com.clipvault.app.ui.theme.NeonGlassCard
 import com.clipvault.app.ui.theme.NeonTokens
 import com.clipvault.app.ui.theme.ThemeSeed
+import java.util.Locale
+
+private fun formatDurationMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val m = totalSec / 60L
+    val s = totalSec % 60L
+    return String.format(Locale.US, "%02d:%02d", m, s)
+}
 
 @Composable
 fun GalleryScreen(
     tasks: List<DownloadTaskUi>,
+    organizeByPlatform: Boolean,
     modifier: Modifier = Modifier,
     onOpenPlayer: (DownloadTaskUi) -> Unit,
+    onShareTask: (DownloadTaskUi) -> Unit = {},
+    onOpenMediaTools: (DownloadTaskUi) -> Unit = {},
     onDeleteTask: (DownloadTaskUi) -> Unit = {}
 ) {
     val neon = LocalNeonPalette.current
@@ -80,7 +95,11 @@ fun GalleryScreen(
                         )
                 )
                 Text(
-                    text = "Путь на устройстве: Movies/ClipVault",
+                    text = if (organizeByPlatform) {
+                        "Папки на устройстве: Movies/ClipVault/<Площадка>"
+                    } else {
+                        "Путь на устройстве: Movies/ClipVault"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = NeonTokens.TextSecondary
                 )
@@ -98,7 +117,7 @@ fun GalleryScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Скачанные ролики появятся здесь: их можно смотреть прямо в приложении или в системной галерее.",
+                        text = "Скачанные ролики появятся здесь: их можно смотреть, сжимать, обрезать, вырезать звук или сразу отправлять в мессенджеры.",
                         modifier = Modifier.padding(20.dp),
                         color = NeonTokens.TextSecondary
                     )
@@ -107,6 +126,7 @@ fun GalleryScreen(
         }
 
         items(tasks, key = { it.id }) { item ->
+            val isAudio = item.quality == VideoQuality.AUDIO_M4A
             NeonGlassCard(
                 onClick = { onOpenPlayer(item) },
                 shape = RoundedCornerShape(20.dp),
@@ -116,74 +136,147 @@ fun GalleryScreen(
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 84.dp, height = 56.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(
-                                width = 1.dp,
-                                color = neon.primaryAccent.copy(alpha = 0.35f),
-                                shape = RoundedCornerShape(12.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 84.dp, height = 56.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(
+                                    width = 1.dp,
+                                    color = neon.primaryAccent.copy(alpha = 0.35f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .background(Color(0xFF0A1428)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isAudio) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = neon.secondaryAccent,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            } else {
+                                VideoThumbnailPreview(
+                                    thumbnailUrl = item.thumbnailUrl,
+                                    galleryUri = item.galleryUri,
+                                    contentDescription = item.title,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = NeonTokens.TextPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            .background(Color(0xFF0A1428))
-                    ) {
-                        VideoThumbnailPreview(
-                            thumbnailUrl = item.thumbnailUrl,
-                            galleryUri = item.galleryUri,
-                            contentDescription = item.title,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = NeonTokens.TextPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "${item.platform.displayName} · ${item.quality.label}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = NeonTokens.TextSecondary
-                        )
-                    }
-                    Surface(
-                        onClick = { onOpenPlayer(item) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = neon.secondaryAccent.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.62f)),
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.PlayArrow,
-                                contentDescription = "Смотреть",
-                                tint = neon.secondaryAccent
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${item.platform.displayName} · ${item.quality.label}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NeonTokens.TextSecondary
                             )
                         }
                     }
-                    Surface(
-                        onClick = { deleteConfirmTask = item },
-                        shape = RoundedCornerShape(14.dp),
-                        color = NeonTokens.Red.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.55f)),
-                        modifier = Modifier.size(40.dp)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.DeleteOutline,
-                                contentDescription = "Удалить",
-                                tint = NeonTokens.Red
-                            )
+                        Surface(
+                            onClick = { onOpenPlayer(item) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = neon.secondaryAccent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.58f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.PlayArrow,
+                                    contentDescription = "Смотреть",
+                                    tint = neon.secondaryAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (isAudio) "Слушать" else "Смотреть",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = neon.secondaryAccent
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = { onShareTask(item) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = neon.primaryAccent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, neon.primaryAccent.copy(alpha = 0.52f)),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Share,
+                                    contentDescription = "Поделиться файлом",
+                                    tint = neon.primaryAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        if (!isAudio) {
+                            Surface(
+                                onClick = { onOpenMediaTools(item) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0x22A855F7),
+                                border = BorderStroke(1.dp, Color(0x99C084FC)),
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.AutoFixHigh,
+                                        contentDescription = "Инструменты: сжать, обрезать, звук",
+                                        tint = Color(0xFFD8B4FE),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = { deleteConfirmTask = item },
+                            shape = RoundedCornerShape(12.dp),
+                            color = NeonTokens.Red.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.55f)),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Удалить",
+                                    tint = NeonTokens.Red,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -197,7 +290,7 @@ fun GalleryScreen(
             containerColor = NeonTokens.GlassSheet,
             titleContentColor = NeonTokens.TextPrimary,
             textContentColor = NeonTokens.TextSecondary,
-            title = { Text("Удалить видео?") },
+            title = { Text("Удалить файл?") },
             text = {
                 Text("«${target.title}» будет удалено из приложения и из галереи устройства.")
             },
@@ -228,6 +321,8 @@ fun GalleryScreen(
 @Composable
 fun InAppVideoPlayerSheet(
     task: DownloadTaskUi,
+    onShareTask: (DownloadTaskUi) -> Unit = {},
+    onOpenMediaTools: (DownloadTaskUi) -> Unit = {},
     onDeleteTask: (DownloadTaskUi) -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -235,6 +330,7 @@ fun InAppVideoPlayerSheet(
     val clipboard = LocalClipboardManager.current
     val neon = LocalNeonPalette.current
     var showDeleteConfirm by remember(task.id) { mutableStateOf(false) }
+    val isAudio = task.quality == VideoQuality.AUDIO_M4A
 
     val exoPlayer = remember(task.galleryUri) {
         ExoPlayer.Builder(context).build().apply {
@@ -275,13 +371,13 @@ fun InAppVideoPlayerSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (task.galleryUri != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
+                        .aspectRatio(if (isAudio) 16f / 6f else 16f / 9f)
                         .clip(RoundedCornerShape(18.dp))
                         .border(
                             width = 1.dp,
@@ -319,6 +415,46 @@ fun InAppVideoPlayerSheet(
                 )
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = { onShareTask(task) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = neon.primaryAccent,
+                        contentColor = Color(0xFF03141F)
+                    )
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Поделиться", fontWeight = FontWeight.Bold)
+                }
+
+                if (!isAudio) {
+                    OutlinedButton(
+                        onClick = { onOpenMediaTools(task) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0x99C084FC)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color(0x22A855F7),
+                            contentColor = Color(0xFFE9D5FF)
+                        )
+                    ) {
+                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Сжать / Обрезка", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
+            }
+
             NeonGlassCard(
                 shape = RoundedCornerShape(18.dp),
                 borderColors = listOf(
@@ -349,7 +485,7 @@ fun InAppVideoPlayerSheet(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp),
+                            .height(46.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = neon.secondaryAccent,
@@ -366,15 +502,16 @@ fun InAppVideoPlayerSheet(
             task.galleryUri?.let { uri ->
                 OutlinedButton(
                     onClick = {
+                        val mime = if (isAudio) "audio/mp4" else "video/mp4"
                         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, "video/mp4")
+                            setDataAndType(uri, mime)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         context.startActivity(viewIntent)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .height(46.dp),
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, neon.primaryAccent.copy(alpha = 0.60f)),
                     colors = ButtonDefaults.outlinedButtonColors(
@@ -384,7 +521,7 @@ fun InAppVideoPlayerSheet(
                 ) {
                     Icon(Icons.Rounded.OpenInNew, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Открыть в системной галерее", fontWeight = FontWeight.SemiBold)
+                    Text("Открыть в системном плеере", fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -392,7 +529,7 @@ fun InAppVideoPlayerSheet(
                 onClick = { showDeleteConfirm = true },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .height(46.dp),
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.65f)),
                 colors = ButtonDefaults.outlinedButtonColors(
@@ -402,7 +539,7 @@ fun InAppVideoPlayerSheet(
             ) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Удалить видео из галереи", fontWeight = FontWeight.SemiBold)
+                Text("Удалить из галереи", fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -413,7 +550,7 @@ fun InAppVideoPlayerSheet(
             containerColor = NeonTokens.GlassSheet,
             titleContentColor = NeonTokens.TextPrimary,
             textContentColor = NeonTokens.TextSecondary,
-            title = { Text("Удалить видео?") },
+            title = { Text("Удалить файл?") },
             text = {
                 Text("«${task.title}» будет удалено из приложения и из системной галереи.")
             },
@@ -440,11 +577,293 @@ fun InAppVideoPlayerSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MediaToolsBottomSheet(
+    task: DownloadTaskUi,
+    stats: LocalMediaStats?,
+    isProcessing: Boolean,
+    progress: Float,
+    statusLabel: String,
+    onRunTool: (MediaToolAction, Long, Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val neon = LocalNeonPalette.current
+    var selectedAction by remember(task.id) { mutableStateOf(MediaToolAction.COMPRESS_MESSENGER) }
+    val totalMs = (stats?.durationMs ?: 0L).coerceAtLeast(1000L)
+    var startMs by remember(task.id, totalMs) { mutableFloatStateOf(0f) }
+    var endMs by remember(task.id, totalMs) { mutableFloatStateOf(totalMs.toFloat()) }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!isProcessing) onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = NeonTokens.GlassSheet,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 12.dp)
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFFC084FC), neon.primaryAccent, neon.secondaryAccent)
+                        )
+                    )
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Локальная обработка видео",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = NeonTokens.TextPrimary
+                )
+                Text(
+                    text = buildString {
+                        append(task.title)
+                        if (stats != null && stats.sizeMb > 0f) {
+                            append(String.format(Locale.US, " · %.1f МБ", stats.sizeMb))
+                        }
+                        if (stats != null && stats.durationMs > 0L) {
+                            append(" · ${formatDurationMs(stats.durationMs)}")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NeonTokens.TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            MediaToolOptionCard(
+                title = "Сжать для отправки (720p MP4)",
+                subtitle = "Облегчает тяжёлое видео для быстрой пересылки в Telegram и мессенджеры",
+                icon = Icons.Rounded.Compress,
+                accent = neon.primaryAccent,
+                selected = selectedAction == MediaToolAction.COMPRESS_MESSENGER,
+                enabled = !isProcessing,
+                onClick = { selectedAction = MediaToolAction.COMPRESS_MESSENGER }
+            )
+
+            MediaToolOptionCard(
+                title = "Обрезать видео по краям",
+                subtitle = "Сохраняет выбранный фрагмент ролика в новый файл без лишних секунд",
+                icon = Icons.Rounded.ContentCut,
+                accent = Color(0xFFC084FC),
+                selected = selectedAction == MediaToolAction.TRIM,
+                enabled = !isProcessing,
+                onClick = { selectedAction = MediaToolAction.TRIM }
+            )
+
+            if (selectedAction == MediaToolAction.TRIM) {
+                NeonGlassCard(
+                    shape = RoundedCornerShape(16.dp),
+                    borderColors = listOf(
+                        Color(0x99C084FC),
+                        neon.primaryAccent.copy(alpha = 0.45f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val canTrim = (stats?.durationMs ?: 0L) >= 2000L
+                        if (!canTrim) {
+                            Text(
+                                text = "Слишком короткий ролик для обрезки (меньше 2 секунд).",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NeonTokens.TextSecondary
+                            )
+                        } else {
+                            Text(
+                                text = "Интервал: ${formatDurationMs(startMs.toLong())} — ${formatDurationMs(endMs.toLong())}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFFE9D5FF)
+                            )
+                            Text(
+                                text = "Начало (${formatDurationMs(startMs.toLong())})",
+                                fontSize = 12.sp,
+                                color = NeonTokens.TextSecondary
+                            )
+                            Slider(
+                                value = startMs,
+                                onValueChange = { next ->
+                                    startMs = next.coerceAtMost((endMs - 1000f).coerceAtLeast(0f))
+                                },
+                                valueRange = 0f..totalMs.toFloat(),
+                                enabled = !isProcessing,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color(0xFFC084FC),
+                                    activeTrackColor = Color(0xFFC084FC)
+                                )
+                            )
+                            Text(
+                                text = "Конец (${formatDurationMs(endMs.toLong())})",
+                                fontSize = 12.sp,
+                                color = NeonTokens.TextSecondary
+                            )
+                            Slider(
+                                value = endMs,
+                                onValueChange = { next ->
+                                    endMs = next.coerceAtLeast((startMs + 1000f).coerceAtMost(totalMs.toFloat()))
+                                },
+                                valueRange = 0f..totalMs.toFloat(),
+                                enabled = !isProcessing,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = neon.primaryAccent,
+                                    activeTrackColor = neon.primaryAccent
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            MediaToolOptionCard(
+                title = "Вырезать только звук (M4A)",
+                subtitle = "Сохраняет аудиодорожку в Music/ClipVault для музыки и подкастов",
+                icon = Icons.Rounded.MusicNote,
+                accent = neon.secondaryAccent,
+                selected = selectedAction == MediaToolAction.EXTRACT_AUDIO,
+                enabled = !isProcessing,
+                onClick = { selectedAction = MediaToolAction.EXTRACT_AUDIO }
+            )
+
+            if (isProcessing) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val percent = (progress * 100).toInt().coerceIn(0, 100)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = statusLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = neon.primaryAccent
+                        )
+                        Text(
+                            text = "$percent%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = neon.secondaryAccent
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0.03f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = neon.primaryAccent,
+                        trackColor = Color(0x661E2E4E)
+                    )
+                }
+            }
+
+            val trimInvalid = selectedAction == MediaToolAction.TRIM &&
+                ((stats?.durationMs ?: 0L) < 2000L || endMs - startMs < 500f)
+
+            Button(
+                onClick = {
+                    onRunTool(selectedAction, startMs.toLong(), endMs.toLong())
+                },
+                enabled = !isProcessing && !trimInvalid,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = neon.primaryAccent,
+                    contentColor = Color(0xFF03141F)
+                )
+            ) {
+                Text(
+                    text = if (isProcessing) "Выполняется на устройстве..." else "Выполнить и сохранить копию",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaToolOptionCard(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    NeonGlassCard(
+        onClick = if (enabled) onClick else null,
+        shape = RoundedCornerShape(16.dp),
+        borderColors = if (selected) {
+            listOf(accent.copy(alpha = 0.90f), accent.copy(alpha = 0.45f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.06f))
+        },
+        glassAlpha = if (selected) 0.86f else 0.60f
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = accent.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (selected) accent else NeonTokens.TextPrimary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 12.sp,
+                    color = NeonTokens.TextSecondary
+                )
+            }
+            RadioButton(
+                selected = selected,
+                onClick = if (enabled) onClick else null,
+                colors = RadioButtonDefaults.colors(
+                    selectedColor = accent,
+                    unselectedColor = NeonTokens.TextSecondary
+                )
+            )
+        }
+    }
+}
+
 @Composable
 fun SettingsScreen(
     state: MainUiState,
     modifier: Modifier = Modifier,
     onToggleAutoClipboard: (Boolean) -> Unit,
+    onToggleOrganizeByPlatform: (Boolean) -> Unit,
     onSelectSeed: (ThemeSeed) -> Unit
 ) {
     val neon = LocalNeonPalette.current
@@ -509,6 +928,48 @@ fun SettingsScreen(
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color(0xFF021C11),
                             checkedTrackColor = neon.secondaryAccent,
+                            uncheckedThumbColor = NeonTokens.TextSecondary,
+                            uncheckedTrackColor = Color(0xFF1A2540)
+                        )
+                    )
+                }
+            }
+        }
+
+        item {
+            NeonGlassCard(
+                shape = RoundedCornerShape(20.dp),
+                borderColors = listOf(
+                    neon.primaryAccent.copy(alpha = 0.52f),
+                    neon.secondaryAccent.copy(alpha = 0.36f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Папки по площадкам",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = NeonTokens.TextPrimary
+                        )
+                        Text(
+                            "Сортировать файлы по подпапкам: Movies/ClipVault/Instagram, TikTok, YouTube",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = NeonTokens.TextSecondary
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.organizeByPlatform,
+                        onCheckedChange = onToggleOrganizeByPlatform,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF03141F),
+                            checkedTrackColor = neon.primaryAccent,
                             uncheckedThumbColor = NeonTokens.TextSecondary,
                             uncheckedTrackColor = Color(0xFF1A2540)
                         )

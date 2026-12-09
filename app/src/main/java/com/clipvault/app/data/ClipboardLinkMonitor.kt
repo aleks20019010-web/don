@@ -4,10 +4,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 
-enum class VideoPlatform(val displayName: String) {
-    YOUTUBE("YouTube"),
-    INSTAGRAM("Instagram"),
-    RUTUBE("Rutube")
+enum class VideoPlatform(val displayName: String, val folderName: String) {
+    YOUTUBE("YouTube", "YouTube"),
+    INSTAGRAM("Instagram", "Instagram"),
+    RUTUBE("Rutube", "Rutube"),
+    TIKTOK("TikTok", "TikTok"),
+    VK("VK Видео", "VK"),
+    X("X (Twitter)", "X")
 }
 
 data class DetectedVideoLink(
@@ -89,9 +92,11 @@ class ClipboardLinkMonitor(private val context: Context) {
 
     companion object {
         private val URL_REGEX = Regex(
-            """(?:https?://)?(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be|instagram\.com|rutube\.ru)/[^\s"<>]+""",
+            """(?:https?://)?(?:www\.|m\.|music\.|vm\.|vt\.|mobile\.)?(?:youtube\.com|youtu\.be|instagram\.com|rutube\.ru|tiktok\.com|vk\.com|vk\.ru|vkvideo\.ru|x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com)/[^\s"<>]+""",
             RegexOption.IGNORE_CASE
         )
+
+        private val VK_ID_REGEX = Regex("""(video|clip)(-?\d+_\d+)""", RegexOption.IGNORE_CASE)
 
         fun extractSupportedLink(input: String): DetectedVideoLink? {
             val rawMatch = URL_REGEX.find(input)?.value ?: return null
@@ -175,6 +180,62 @@ class ClipboardLinkMonitor(private val context: Context) {
                         canonicalUrl = canonical,
                         platform = VideoPlatform.RUTUBE,
                         videoId = id
+                    )
+                }
+                host.endsWith("tiktok.com") -> {
+                    val segs = uri.pathSegments
+                    if (segs.isEmpty()) return null
+                    val videoIdx = segs.indexOf("video")
+                    val id = when {
+                        videoIdx >= 0 && videoIdx + 1 < segs.size -> segs[videoIdx + 1]
+                        else -> segs.lastOrNull()?.takeIf { it.isNotBlank() } ?: return null
+                    }
+                    DetectedVideoLink(
+                        rawUrl = normalized,
+                        canonicalUrl = normalized.substringBefore("?"),
+                        platform = VideoPlatform.TIKTOK,
+                        videoId = id
+                    )
+                }
+                host.endsWith("vk.com") || host.endsWith("vk.ru") || host.endsWith("vkvideo.ru") -> {
+                    val zParam = uri.getQueryParameter("z")
+                    val match = (zParam?.let { VK_ID_REGEX.find(it) }) ?: VK_ID_REGEX.find(normalized)
+                    if (match != null) {
+                        val kind = match.groupValues[1].lowercase()
+                        val numericId = match.groupValues[2]
+                        val domain = if (host.endsWith("vkvideo.ru")) "vkvideo.ru" else "vk.com"
+                        DetectedVideoLink(
+                            rawUrl = normalized,
+                            canonicalUrl = "https://$domain/$kind$numericId",
+                            platform = VideoPlatform.VK,
+                            videoId = "${kind}$numericId"
+                        )
+                    } else {
+                        val oid = uri.getQueryParameter("oid")
+                        val vid = uri.getQueryParameter("id")
+                        if (!oid.isNullOrBlank() && !vid.isNullOrBlank()) {
+                            DetectedVideoLink(
+                                rawUrl = normalized,
+                                canonicalUrl = "https://vk.com/video${oid}_$vid",
+                                platform = VideoPlatform.VK,
+                                videoId = "video${oid}_$vid"
+                            )
+                        } else null
+                    }
+                }
+                host.endsWith("x.com") || host.endsWith("twitter.com") ||
+                    host == "fxtwitter.com" || host == "vxtwitter.com" -> {
+                    val segs = uri.pathSegments
+                    val statusIdx = segs.indexOf("status")
+                    val statusId = if (statusIdx >= 0 && statusIdx + 1 < segs.size) {
+                        segs[statusIdx + 1].takeWhile { it.isDigit() }
+                    } else null
+                    if (statusId.isNullOrBlank()) return null
+                    DetectedVideoLink(
+                        rawUrl = normalized,
+                        canonicalUrl = "https://x.com/i/status/$statusId",
+                        platform = VideoPlatform.X,
+                        videoId = statusId
                     )
                 }
                 else -> null

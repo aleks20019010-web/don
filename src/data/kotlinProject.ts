@@ -70,8 +70,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/debug/app-debug.apk
-`,
+          files: app/build/outputs/apk/debug/app-debug.apk`,
   },
   {
     path: 'gradle.properties',
@@ -125,7 +124,7 @@ include(":app")
     name: 'libs.versions.toml',
     group: 'Gradle & Manifest',
     language: 'toml',
-    summary: 'Каталог версий Compose BOM, Material 3, Coroutines, OkHttp, Coil и youtubedl-android.',
+    summary: 'Каталог версий Compose BOM, Material 3, Media3 (ExoPlayer/Transformer), Coroutines, OkHttp, Coil и youtubedl-android.',
     content: `[versions]
 agp = "8.7.3"
 kotlin = "2.0.21"
@@ -154,6 +153,8 @@ androidx-material3 = { group = "androidx.compose.material3", name = "material3",
 androidx-material-icons = { group = "androidx.compose.material", name = "material-icons-extended" }
 androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
+androidx-media3-transformer = { group = "androidx.media3", name = "media3-transformer", version.ref = "media3" }
+androidx-media3-effect = { group = "androidx.media3", name = "media3-effect", version.ref = "media3" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
@@ -170,7 +171,7 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
   },
   {
     path: 'build.gradle.kts',
-    name: 'build.gradle.kts (root)',
+    name: 'build.gradle.kts',
     group: 'Gradle & Manifest',
     language: 'kotlin',
     summary: 'Корневой Gradle-скрипт с Kotlin 2.0 и Compose Compiler.',
@@ -187,7 +188,7 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
     name: 'app/build.gradle.kts',
     group: 'Gradle & Manifest',
     language: 'kotlin',
-    summary: 'Конфигурация модуля :app (SDK 35, единый универсальный Debug APK с ABI-библиотеками, Material 3).',
+    summary: 'Конфигурация модуля :app (SDK 35, единый Debug APK, Media3 ExoPlayer & Transformer, Material 3).',
     content: `plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -254,6 +255,8 @@ dependencies {
     implementation(libs.androidx.material.icons)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.transformer)
+    implementation(libs.androidx.media3.effect)
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
@@ -337,7 +340,7 @@ dependencies {
   },
   {
     path: 'app/src/main/res/values/strings.xml',
-    name: 'res/values/strings.xml',
+    name: 'strings.xml',
     group: 'Gradle & Manifest',
     language: 'xml',
     summary: 'Строковые ресурсы приложения для Manifest и лаунчера Android.',
@@ -428,7 +431,8 @@ dependencies {
     <path
         android:fillColor="#0DFFFFFF"
         android:pathData="M56,120 L120,68 L120,90 L80,120 Z" />
-</vector>`,
+</vector>
+`,
   },
   {
     path: 'app/src/main/res/drawable/ic_launcher_foreground.xml',
@@ -588,7 +592,8 @@ dependencies {
     <path
         android:fillColor="#E6FFFFFF"
         android:pathData="M71.5,37.5 L72.5,40.0 L75.0,41.0 L72.5,42.0 L71.5,44.5 L70.5,42.0 L68.0,41.0 L70.5,40.0 Z" />
-</vector>`,
+</vector>
+`,
   },
   {
     path: 'app/src/main/res/drawable/ic_launcher_monochrome.xml',
@@ -611,11 +616,12 @@ dependencies {
     <path
         android:fillColor="#FFFFFFFF"
         android:pathData="M40.5,40.5 C38.8,39.5 36.8,40.7 36.8,42.7 L36.8,61.3 C36.8,63.3 38.8,64.5 40.5,63.5 L55.2,54.2 C56.8,53.2 56.8,50.8 55.2,49.8 Z M64,41.5 C65.1,41.5 66,42.4 66,43.5 L66,54.2 L68.8,51.4 C69.6,50.6 70.8,50.6 71.6,51.4 C72.4,52.2 72.4,53.4 71.6,54.2 L65.4,60.4 C64.6,61.2 63.4,61.2 62.6,60.4 L56.4,54.2 C55.6,53.4 55.6,52.2 56.4,51.4 C57.2,50.6 58.4,50.6 59.2,51.4 L62,54.2 L62,43.5 C62,42.4 62.9,41.5 64,41.5 Z M36.5,68.5 L71.5,68.5 A2,2 0 0,1 73.5,70.5 A2,2 0 0,1 71.5,72.5 L36.5,72.5 A2,2 0 0,1 34.5,70.5 A2,2 0 0,1 36.5,68.5 Z" />
-</vector>`,
+</vector>
+`,
   },
   {
     path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
-    name: 'mipmap/ic_launcher.xml',
+    name: 'ic_launcher.xml',
     group: 'Gradle & Manifest',
     language: 'xml',
     summary: 'Адаптивная иконка приложения (Material You / Android 8+).',
@@ -629,7 +635,7 @@ dependencies {
   },
   {
     path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml',
-    name: 'mipmap/ic_launcher_round.xml',
+    name: 'ic_launcher_round.xml',
     group: 'Gradle & Manifest',
     language: 'xml',
     summary: 'Круглая адаптивная иконка приложения.',
@@ -646,7 +652,7 @@ dependencies {
     name: 'ClipVaultApp.kt',
     group: 'Data & MediaStore',
     language: 'kotlin',
-    summary: 'Инициализация YoutubeDL и FFmpeg при старте процесса приложения.',
+    summary: 'Инициализация YoutubeDL и FFmpeg при старте процесса приложения с защитой от гонок.',
     content: `package com.clipvault.app
 
 import android.app.Application
@@ -1056,7 +1062,7 @@ fun NeonGlassCard(
     name: 'LiquidWaveBackgroundView.kt',
     group: 'Material You Theme',
     language: 'kotlin',
-    summary: 'Анимированный AGSL RuntimeShader фон (Android 13+) с переливом жидкого шёлка и запасным RadialGradient для Android 8–12.',
+    summary: 'Анимированный AGSL RuntimeShader фон (Android 13+) со сглаженным центром и запасным RadialGradient для Android 8–12.',
     content: `package com.clipvault.app.ui.theme
 
 import android.content.Context
@@ -1301,12 +1307,13 @@ class LiquidWaveBackgroundView @JvmOverloads constructor(
                 float ridge2 = pow(clamp(1.0 - w2, 0.0, 1.0), 7.5);
                 float veins = (ridge1 * 0.58 + ridge2 * 0.40);
 
-                // Мягкие лучи из центра экрана
+                // Мягкое фоновое свечение без резкого узла в центре экрана
+                float dist = length(p);
                 float angle = atan(p.y, p.x);
-                float rays = pow(0.5 + 0.5 * sin(angle * 5.0 + t * 0.5), 4.0) * 0.14;
+                float radialFade = smoothstep(0.08, 0.58, dist);
+                float rays = pow(0.5 + 0.5 * sin(angle * 5.0 + r.x * 0.6 + t * 0.5), 3.0) * 0.10 * radialFade;
 
                 // Полное заполнение экрана с мягкой круговой виньеткой от центра
-                float dist = length(p);
                 float vignette = 1.0 - smoothstep(0.32, 1.35, dist) * 0.38;
 
                 float3 darkResult = (baseCol * (0.48 + rays) + mix(baseCol, float3(1.0), 0.52) * veins * 0.78) * vignette;
@@ -1326,17 +1333,20 @@ class LiquidWaveBackgroundView @JvmOverloads constructor(
     name: 'ClipboardLinkMonitor.kt',
     group: 'Data & MediaStore',
     language: 'kotlin',
-    summary: 'Надёжное чтение всех элементов буфера обмена, ручная кнопка проверки и распознавание YouTube, Instagram и Rutube.',
+    summary: 'Надёжное чтение буфера обмена и распознавание ссылок YouTube, Instagram, TikTok, VK Видео, X и Rutube.',
     content: `package com.clipvault.app.data
 
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 
-enum class VideoPlatform(val displayName: String) {
-    YOUTUBE("YouTube"),
-    INSTAGRAM("Instagram"),
-    RUTUBE("Rutube")
+enum class VideoPlatform(val displayName: String, val folderName: String) {
+    YOUTUBE("YouTube", "YouTube"),
+    INSTAGRAM("Instagram", "Instagram"),
+    RUTUBE("Rutube", "Rutube"),
+    TIKTOK("TikTok", "TikTok"),
+    VK("VK Видео", "VK"),
+    X("X (Twitter)", "X")
 }
 
 data class DetectedVideoLink(
@@ -1418,9 +1428,11 @@ class ClipboardLinkMonitor(private val context: Context) {
 
     companion object {
         private val URL_REGEX = Regex(
-            """(?:https?://)?(?:www\\.|m\\.|music\\.)?(?:youtube\\.com|youtu\\.be|instagram\\.com|rutube\\.ru)/[^\\s"<>]+""",
+            """(?:https?://)?(?:www\\.|m\\.|music\\.|vm\\.|vt\\.|mobile\\.)?(?:youtube\\.com|youtu\\.be|instagram\\.com|rutube\\.ru|tiktok\\.com|vk\\.com|vk\\.ru|vkvideo\\.ru|x\\.com|twitter\\.com|fxtwitter\\.com|vxtwitter\\.com)/[^\\s"<>]+""",
             RegexOption.IGNORE_CASE
         )
+
+        private val VK_ID_REGEX = Regex("""(video|clip)(-?\\d+_\\d+)""", RegexOption.IGNORE_CASE)
 
         fun extractSupportedLink(input: String): DetectedVideoLink? {
             val rawMatch = URL_REGEX.find(input)?.value ?: return null
@@ -1506,6 +1518,62 @@ class ClipboardLinkMonitor(private val context: Context) {
                         videoId = id
                     )
                 }
+                host.endsWith("tiktok.com") -> {
+                    val segs = uri.pathSegments
+                    if (segs.isEmpty()) return null
+                    val videoIdx = segs.indexOf("video")
+                    val id = when {
+                        videoIdx >= 0 && videoIdx + 1 < segs.size -> segs[videoIdx + 1]
+                        else -> segs.lastOrNull()?.takeIf { it.isNotBlank() } ?: return null
+                    }
+                    DetectedVideoLink(
+                        rawUrl = normalized,
+                        canonicalUrl = normalized.substringBefore("?"),
+                        platform = VideoPlatform.TIKTOK,
+                        videoId = id
+                    )
+                }
+                host.endsWith("vk.com") || host.endsWith("vk.ru") || host.endsWith("vkvideo.ru") -> {
+                    val zParam = uri.getQueryParameter("z")
+                    val match = (zParam?.let { VK_ID_REGEX.find(it) }) ?: VK_ID_REGEX.find(normalized)
+                    if (match != null) {
+                        val kind = match.groupValues[1].lowercase()
+                        val numericId = match.groupValues[2]
+                        val domain = if (host.endsWith("vkvideo.ru")) "vkvideo.ru" else "vk.com"
+                        DetectedVideoLink(
+                            rawUrl = normalized,
+                            canonicalUrl = "https://$domain/$kind$numericId",
+                            platform = VideoPlatform.VK,
+                            videoId = "\${kind}$numericId"
+                        )
+                    } else {
+                        val oid = uri.getQueryParameter("oid")
+                        val vid = uri.getQueryParameter("id")
+                        if (!oid.isNullOrBlank() && !vid.isNullOrBlank()) {
+                            DetectedVideoLink(
+                                rawUrl = normalized,
+                                canonicalUrl = "https://vk.com/video\${oid}_$vid",
+                                platform = VideoPlatform.VK,
+                                videoId = "video\${oid}_$vid"
+                            )
+                        } else null
+                    }
+                }
+                host.endsWith("x.com") || host.endsWith("twitter.com") ||
+                    host == "fxtwitter.com" || host == "vxtwitter.com" -> {
+                    val segs = uri.pathSegments
+                    val statusIdx = segs.indexOf("status")
+                    val statusId = if (statusIdx >= 0 && statusIdx + 1 < segs.size) {
+                        segs[statusIdx + 1].takeWhile { it.isDigit() }
+                    } else null
+                    if (statusId.isNullOrBlank()) return null
+                    DetectedVideoLink(
+                        rawUrl = normalized,
+                        canonicalUrl = "https://x.com/i/status/$statusId",
+                        platform = VideoPlatform.X,
+                        videoId = statusId
+                    )
+                }
                 else -> null
             }
         }
@@ -1518,7 +1586,7 @@ class ClipboardLinkMonitor(private val context: Context) {
     name: 'VideoExtractorRepository.kt',
     group: 'Data & MediaStore',
     language: 'kotlin',
-    summary: 'Извлечение видео в максимальном качестве через yt-dlp + FFmpeg (H.264/AAC MP4) и нативный API Rutube.',
+    summary: 'Многопоточное извлечение до 4K (вкл. TikTok без вотермарки, VK, X, Instagram) с повтором и oEmbed.',
     content: `package com.clipvault.app.data
 
 import android.content.Context
@@ -1580,6 +1648,10 @@ class VideoExtractorRepository(
             runCatching { fetchRutubeMetadata(link.videoId) }.getOrNull()?.let { return@withContext it }
         }
 
+        if (link.platform == VideoPlatform.TIKTOK) {
+            runCatching { fetchTikTokOEmbed(targetUrl) }.getOrNull()?.let { return@withContext it }
+        }
+
         val youtubeFallbackThumb = if (link.platform == VideoPlatform.YOUTUBE) {
             "https://i.ytimg.com/vi/\${link.videoId}/hqdefault.jpg"
         } else null
@@ -1622,6 +1694,7 @@ class VideoExtractorRepository(
     suspend fun downloadAndSaveToGallery(
         link: DetectedVideoLink,
         quality: VideoQuality,
+        folderSubdir: String? = null,
         onProgress: (DownloadProgressUpdate) -> Unit
     ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
@@ -1653,6 +1726,7 @@ class VideoExtractorRepository(
             var lastErrorLine: String? = null
             val firstAttempt = runCatching {
                 val request = buildDownloadRequest(
+                    link = link,
                     targetUrl = targetUrl,
                     outputTemplate = outputTemplate,
                     quality = quality,
@@ -1666,7 +1740,6 @@ class VideoExtractorRepository(
             }
 
             if (firstAttempt.isFailure) {
-                // Очистка возможных недокачанных временных файлов перед повторной попыткой
                 cacheDir.listFiles()
                     ?.filter { it.name.startsWith(safePrefix) }
                     ?.forEach { it.delete() }
@@ -1684,6 +1757,7 @@ class VideoExtractorRepository(
 
                 val fallbackAttempt = runCatching {
                     val fallbackRequest = buildDownloadRequest(
+                        link = link,
                         targetUrl = targetUrl,
                         outputTemplate = outputTemplate,
                         quality = quality,
@@ -1727,7 +1801,8 @@ class VideoExtractorRepository(
             val savedUri = gallerySaver.saveToPublicGallery(
                 sourceFile = downloadedFile,
                 displayName = downloadedFile.name,
-                isAudio = isAudio
+                isAudio = isAudio,
+                folderSubdir = folderSubdir
             )
 
             downloadedFile.delete()
@@ -1744,6 +1819,7 @@ class VideoExtractorRepository(
     }
 
     private fun buildDownloadRequest(
+        link: DetectedVideoLink,
         targetUrl: String,
         outputTemplate: String,
         quality: VideoQuality,
@@ -1768,15 +1844,21 @@ class VideoExtractorRepository(
             addOption("--audio-quality", "0")
         } else {
             val h = quality.maxHeight ?: 1080
-            // Учитываем как горизонтальные (height <= h), так и вертикальные Reels/Shorts (width <= h) + общий fallback
-            val formatSpec = if (compatibilityFallback) {
-                "bestvideo+bestaudio/best"
-            } else {
-                "bestvideo[height<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
-                    "bestvideo[width<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
-                    "bestvideo[height<=$h]+bestaudio/" +
-                    "bestvideo[width<=$h]+bestaudio/" +
-                    "best[height<=$h]/best[width<=$h]/bestvideo+bestaudio/best"
+            val formatSpec = when {
+                compatibilityFallback -> "bestvideo+bestaudio/best"
+                link.platform == VideoPlatform.TIKTOK -> {
+                    // Предпочитаем чистый поток без водяного знака TikTok
+                    "best[format_id!*=-watermark][vcodec^=avc1][height<=$h]/" +
+                        "best[format_id!*=-watermark][height<=$h]/" +
+                        "bestvideo[height<=$h]+bestaudio/best[height<=$h]/best"
+                }
+                else -> {
+                    "bestvideo[height<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
+                        "bestvideo[width<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
+                        "bestvideo[height<=$h]+bestaudio/" +
+                        "bestvideo[width<=$h]+bestaudio/" +
+                        "best[height<=$h]/best[width<=$h]/bestvideo+bestaudio/best"
+                }
             }
             addOption("-f", formatSpec)
             addOption("--merge-output-format", "mp4")
@@ -1810,7 +1892,11 @@ class VideoExtractorRepository(
     }
 
     private fun resolveTargetUrl(link: DetectedVideoLink): String {
-        if (link.platform == VideoPlatform.INSTAGRAM && link.canonicalUrl.contains("/share/")) {
+        val shouldFollowShortLink =
+            (link.platform == VideoPlatform.INSTAGRAM && link.canonicalUrl.contains("/share/")) ||
+                (link.platform == VideoPlatform.TIKTOK && (link.canonicalUrl.contains("vm.tiktok.com") || link.canonicalUrl.contains("vt.tiktok.com") || link.canonicalUrl.contains("/t/")))
+
+        if (shouldFollowShortLink) {
             val resolved = runCatching {
                 val req = Request.Builder()
                     .url(link.canonicalUrl)
@@ -1820,7 +1906,7 @@ class VideoExtractorRepository(
                     resp.request.url.toString().substringBefore("?")
                 }
             }.getOrNull()
-            if (!resolved.isNullOrBlank() && resolved.contains("instagram.com/")) {
+            if (!resolved.isNullOrBlank()) {
                 return resolved
             }
         }
@@ -1865,6 +1951,29 @@ class VideoExtractorRepository(
         }
     }
 
+    private fun fetchTikTokOEmbed(canonicalUrl: String): VideoMetadata? {
+        val encoded = URLEncoder.encode(canonicalUrl, "UTF-8")
+        val req = Request.Builder()
+            .url("https://www.tiktok.com/oembed?url=$encoded")
+            .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile)")
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val body = resp.body?.string() ?: return null
+            val root = json.parseToJsonElement(body).jsonObject
+            val title = root["title"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: "TikTok Видео"
+            val author = root["author_name"]?.jsonPrimitive?.content ?: "TikTok"
+            val thumb = root["thumbnail_url"]?.jsonPrimitive?.content
+            return VideoMetadata(
+                title = title,
+                author = author,
+                description = "$title\\nАвтор: @$author\\nИсточник: $canonicalUrl",
+                durationSec = 0L,
+                thumbnailUrl = thumb
+            )
+        }
+    }
+
     private fun fetchYoutubeOEmbed(canonicalUrl: String): Triple<String, String, String?>? {
         val encoded = URLEncoder.encode(canonicalUrl, "UTF-8")
         val req = Request.Builder()
@@ -1885,11 +1994,206 @@ class VideoExtractorRepository(
 `,
   },
   {
+    path: 'app/src/main/java/com/clipvault/app/data/MediaToolsProcessor.kt',
+    name: 'MediaToolsProcessor.kt',
+    group: 'Data & MediaStore',
+    language: 'kotlin',
+    summary: 'Локальная обработка на Jetpack Media3 Transformer: сжатие 720p для мессенджеров, обрезка и извлечение звука M4A.',
+    content: `package com.clipvault.app.data
+
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Presentation
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+enum class MediaToolAction {
+    COMPRESS_MESSENGER,
+    TRIM,
+    EXTRACT_AUDIO
+}
+
+data class LocalMediaStats(
+    val durationMs: Long,
+    val sizeMb: Float
+)
+
+class MediaToolsProcessor(
+    private val context: Context,
+    private val gallerySaver: GalleryMediaSaver
+) {
+    suspend fun inspectLocalMedia(uri: Uri): LocalMediaStats = withContext(Dispatchers.IO) {
+        val durationMs = runCatching {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: 0L
+            } finally {
+                retriever.release()
+            }
+        }.getOrDefault(0L)
+
+        val sizeBytes = runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
+        }.getOrDefault(0L)
+
+        LocalMediaStats(
+            durationMs = durationMs.coerceAtLeast(0L),
+            sizeMb = (sizeBytes.coerceAtLeast(0L) / (1024f * 1024f))
+        )
+    }
+
+    @OptIn(UnstableApi::class)
+    suspend fun processSavedMedia(
+        sourceUri: Uri,
+        baseName: String,
+        action: MediaToolAction,
+        trimStartMs: Long = 0L,
+        trimEndMs: Long = 0L,
+        folderSubdir: String? = null,
+        onProgress: (Float) -> Unit
+    ): Result<Uri> = runCatching {
+        val cacheDir = File(context.cacheDir, "clipvault_tools").apply { mkdirs() }
+        val cleanBase = baseName
+            .replace(Regex("[^a-zA-Z0-9а-яА-Я_-]"), "_")
+            .take(36)
+            .ifBlank { "clipvault" }
+
+        val (suffix, ext, isAudio) = when (action) {
+            MediaToolAction.COMPRESS_MESSENGER -> Triple("compact", "mp4", false)
+            MediaToolAction.TRIM -> Triple("trim", "mp4", false)
+            MediaToolAction.EXTRACT_AUDIO -> Triple("audio", "m4a", true)
+        }
+        val outputFile = File(cacheDir, "\${cleanBase}_\${suffix}_\${System.currentTimeMillis()}.$ext")
+
+        val mediaItemBuilder = MediaItem.Builder().setUri(sourceUri)
+        if (action == MediaToolAction.TRIM && trimEndMs > trimStartMs + 300L) {
+            mediaItemBuilder.setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(trimStartMs.coerceAtLeast(0L))
+                    .setEndPositionMs(trimEndMs)
+                    .build()
+            )
+        }
+
+        val editedBuilder = EditedMediaItem.Builder(mediaItemBuilder.build())
+        when (action) {
+            MediaToolAction.COMPRESS_MESSENGER -> {
+                editedBuilder.setEffects(
+                    Effects(
+                        emptyList(),
+                        listOf(Presentation.createForHeight(720))
+                    )
+                )
+            }
+            MediaToolAction.EXTRACT_AUDIO -> {
+                editedBuilder.setRemoveVideo(true)
+            }
+            MediaToolAction.TRIM -> Unit
+        }
+        val editedItem = editedBuilder.build()
+
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { cont ->
+                val handler = Handler(Looper.getMainLooper())
+                val progressHolder = ProgressHolder()
+                var pollRunnable: Runnable? = null
+
+                val builder = Transformer.Builder(context)
+                if (action == MediaToolAction.COMPRESS_MESSENGER) {
+                    val encoderFactory = DefaultEncoderFactory.Builder(context)
+                        .setRequestedVideoEncoderSettings(
+                            VideoEncoderSettings.Builder()
+                                .setBitrate(1_600_000)
+                                .build()
+                        )
+                        .setEnableFallback(true)
+                        .build()
+                    builder.setEncoderFactory(encoderFactory)
+                }
+
+                val transformer = builder.addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        pollRunnable?.let(handler::removeCallbacks)
+                        onProgress(0.95f)
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+
+                    override fun onError(
+                        composition: Composition,
+                        exportResult: ExportResult,
+                        exportException: ExportException
+                    ) {
+                        pollRunnable?.let(handler::removeCallbacks)
+                        if (cont.isActive) cont.resumeWithException(exportException)
+                    }
+                }).build()
+
+                cont.invokeOnCancellation {
+                    pollRunnable?.let(handler::removeCallbacks)
+                    handler.post { transformer.cancel() }
+                    outputFile.delete()
+                }
+
+                pollRunnable = object : Runnable {
+                    override fun run() {
+                        val state = transformer.getProgress(progressHolder)
+                        if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                            onProgress((progressHolder.progress / 100f).coerceIn(0.05f, 0.92f))
+                        }
+                        if (state != Transformer.PROGRESS_STATE_NOT_STARTED) {
+                            handler.postDelayed(this, 200L)
+                        }
+                    }
+                }
+
+                transformer.start(editedItem, outputFile.absolutePath)
+                handler.postDelayed(pollRunnable, 200L)
+            }
+        }
+
+        val savedUri = withContext(Dispatchers.IO) {
+            gallerySaver.saveToPublicGallery(
+                sourceFile = outputFile,
+                displayName = outputFile.name,
+                isAudio = isAudio,
+                folderSubdir = folderSubdir
+            ).also {
+                outputFile.delete()
+            }
+        }
+        onProgress(1f)
+        savedUri
+    }
+}
+`,
+  },
+  {
     path: 'app/src/main/java/com/clipvault/app/data/GalleryMediaSaver.kt',
     name: 'GalleryMediaSaver.kt',
     group: 'Data & MediaStore',
     language: 'kotlin',
-    summary: 'Запись MP4/M4A в MediaStore (Movies/ClipVault) с флагом IS_PENDING для мгновенного отображения в Галерее.',
+    summary: 'Запись MP4/M4A в MediaStore (общая папка или подпапки площадок), проверка дубликатов и прямое удаление.',
     content: `package com.clipvault.app.data
 
 import android.app.RecoverableSecurityException
@@ -1963,14 +2267,20 @@ class GalleryMediaSaver(private val context: Context) {
     fun saveToPublicGallery(
         sourceFile: File,
         displayName: String,
-        isAudio: Boolean
+        isAudio: Boolean,
+        folderSubdir: String? = null
     ): Uri {
         val resolver = context.contentResolver
         val mimeType = if (isAudio) "audio/mp4" else "video/mp4"
-        val relativeDir = if (isAudio) {
-            "\${Environment.DIRECTORY_MUSIC}/ClipVault"
+        val cleanSubdir = folderSubdir
+            ?.trim()
+            ?.replace(Regex("[^a-zA-Z0-9_-]"), "")
+            ?.takeIf { it.isNotEmpty() }
+        val baseDir = if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
+        val relativeDir = if (cleanSubdir != null) {
+            "$baseDir/ClipVault/$cleanSubdir"
         } else {
-            "\${Environment.DIRECTORY_MOVIES}/ClipVault"
+            "$baseDir/ClipVault"
         }
 
         val collectionUri = if (isAudio) {
@@ -2016,10 +2326,13 @@ class GalleryMediaSaver(private val context: Context) {
             }
         } else {
             @Suppress("DEPRECATION")
-            val publicRoot = Environment.getExternalStoragePublicDirectory(
-                if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
-            )
-            val targetDir = File(publicRoot, "ClipVault").apply { mkdirs() }
+            val publicRoot = Environment.getExternalStoragePublicDirectory(baseDir)
+            val clipVaultRoot = File(publicRoot, "ClipVault")
+            val targetDir = if (cleanSubdir != null) {
+                File(clipVaultRoot, cleanSubdir)
+            } else {
+                clipVaultRoot
+            }.apply { mkdirs() }
             val targetFile = File(targetDir, displayName)
             sourceFile.copyTo(targetFile, overwrite = true)
 
@@ -2102,7 +2415,7 @@ class DownloadForegroundService : Service() {
     name: 'MainViewModel.kt',
     group: 'Jetpack Compose UI',
     language: 'kotlin',
-    summary: 'Управление состоянием очереди загрузок, модальным окном буфера обмена и настройками Material You.',
+    summary: 'Состояние очереди, дубликатов, настроек папок по площадкам и локальной обработки видео.',
     content: `package com.clipvault.app.ui
 
 import android.app.Application
@@ -2119,6 +2432,9 @@ import com.clipvault.app.data.DeleteMediaResult
 import com.clipvault.app.data.DetectedVideoLink
 import com.clipvault.app.data.DownloadForegroundService
 import com.clipvault.app.data.GalleryMediaSaver
+import com.clipvault.app.data.LocalMediaStats
+import com.clipvault.app.data.MediaToolAction
+import com.clipvault.app.data.MediaToolsProcessor
 import com.clipvault.app.data.VideoExtractorRepository
 import com.clipvault.app.data.VideoMetadata
 import com.clipvault.app.data.VideoPlatform
@@ -2178,9 +2494,15 @@ data class MainUiState(
     val duplicateMatchTask: DownloadTaskUi? = null,
     val selectedQuality: VideoQuality = VideoQuality.FHD_1080,
     val autoDetectClipboard: Boolean = true,
+    val organizeByPlatform: Boolean = false,
     val themeSeed: ThemeSeed = ThemeSeed.NEON_TRIAD,
     val tasks: List<DownloadTaskUi> = emptyList(),
     val activePlayerTask: DownloadTaskUi? = null,
+    val mediaToolTargetTask: DownloadTaskUi? = null,
+    val mediaToolStats: LocalMediaStats? = null,
+    val isProcessingMediaTool: Boolean = false,
+    val mediaToolProgress: Float = 0f,
+    val mediaToolLabel: String = "",
     val clipboardNotice: String? = null,
     val pendingDeleteIntentSender: IntentSender? = null
 )
@@ -2190,13 +2512,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val clipboardMonitor = ClipboardLinkMonitor(application)
     private val gallerySaver = GalleryMediaSaver(application)
     private val repository = VideoExtractorRepository(application, gallerySaver)
+    private val mediaTools = MediaToolsProcessor(application, gallerySaver)
     private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val historyJson = Json { ignoreUnknownKeys = true }
 
     private val activeJobs = mutableMapOf<String, Job>()
+    private var mediaToolJob: Job? = null
     private var pendingPermissionDeleteTask: DownloadTaskUi? = null
 
-    private val _uiState = MutableStateFlow(MainUiState())
+    private val _uiState = MutableStateFlow(
+        MainUiState(
+            organizeByPlatform = prefs.getBoolean(KEY_ORGANIZE_BY_PLATFORM, false)
+        )
+    )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     init {
@@ -2224,7 +2552,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         inputUrl = result.text.take(300),
-                        clipboardNotice = "В буфере нет поддерживаемой ссылки YouTube, Instagram или Rutube"
+                        clipboardNotice = "В буфере нет ссылки YouTube, Instagram, TikTok, VK, X или Rutube"
                     )
                 }
             }
@@ -2250,7 +2578,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val link = ClipboardLinkMonitor.extractSupportedLink(_uiState.value.inputUrl)
         if (link == null) {
             _uiState.update {
-                it.copy(clipboardNotice = "Укажите ссылку YouTube, Instagram Reels или Rutube")
+                it.copy(clipboardNotice = "Укажите ссылку YouTube, Instagram, TikTok, VK, X или Rutube")
             }
             return
         }
@@ -2276,12 +2604,149 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(activePlayerTask = null) }
     }
 
+    fun openMediaTools(task: DownloadTaskUi) {
+        if (task.galleryUri == null) return
+        _uiState.update {
+            it.copy(
+                activePlayerTask = null,
+                mediaToolTargetTask = task,
+                mediaToolStats = null,
+                isProcessingMediaTool = false,
+                mediaToolProgress = 0f,
+                mediaToolLabel = ""
+            )
+        }
+        viewModelScope.launch {
+            val stats = mediaTools.inspectLocalMedia(task.galleryUri)
+            _uiState.update { state ->
+                if (state.mediaToolTargetTask?.id == task.id) {
+                    state.copy(mediaToolStats = stats)
+                } else state
+            }
+        }
+    }
+
+    fun closeMediaTools() {
+        mediaToolJob?.cancel()
+        mediaToolJob = null
+        _uiState.update {
+            it.copy(
+                mediaToolTargetTask = null,
+                mediaToolStats = null,
+                isProcessingMediaTool = false,
+                mediaToolProgress = 0f,
+                mediaToolLabel = ""
+            )
+        }
+    }
+
+    fun runMediaTool(
+        task: DownloadTaskUi,
+        action: MediaToolAction,
+        trimStartMs: Long = 0L,
+        trimEndMs: Long = 0L
+    ) {
+        val sourceUri = task.galleryUri ?: return
+        if (_uiState.value.isProcessingMediaTool) return
+
+        val actionTitle = when (action) {
+            MediaToolAction.COMPRESS_MESSENGER -> "Сжатие для мессенджера (720p)..."
+            MediaToolAction.TRIM -> "Обрезка видео..."
+            MediaToolAction.EXTRACT_AUDIO -> "Извлечение аудиодорожки M4A..."
+        }
+        val subdir = if (_uiState.value.organizeByPlatform) task.platform.folderName else null
+
+        _uiState.update {
+            it.copy(
+                isProcessingMediaTool = true,
+                mediaToolProgress = 0.04f,
+                mediaToolLabel = actionTitle
+            )
+        }
+
+        mediaToolJob = viewModelScope.launch {
+            val result = mediaTools.processSavedMedia(
+                sourceUri = sourceUri,
+                baseName = task.title,
+                action = action,
+                trimStartMs = trimStartMs,
+                trimEndMs = trimEndMs,
+                folderSubdir = subdir,
+                onProgress = { progress ->
+                    _uiState.update { state ->
+                        state.copy(mediaToolProgress = progress)
+                    }
+                }
+            )
+
+            result.onSuccess { savedUri ->
+                val suffix = when (action) {
+                    MediaToolAction.COMPRESS_MESSENGER -> " · Сжато"
+                    MediaToolAction.TRIM -> " · Обрезано"
+                    MediaToolAction.EXTRACT_AUDIO -> " · Аудио M4A"
+                }
+                val newQuality = when (action) {
+                    MediaToolAction.COMPRESS_MESSENGER -> VideoQuality.HD_720
+                    MediaToolAction.TRIM -> task.quality
+                    MediaToolAction.EXTRACT_AUDIO -> VideoQuality.AUDIO_M4A
+                }
+                val folderLabel = if (action == MediaToolAction.EXTRACT_AUDIO) {
+                    if (subdir != null) "Music/ClipVault/$subdir" else "Music/ClipVault"
+                } else {
+                    if (subdir != null) "Movies/ClipVault/$subdir" else "Movies/ClipVault"
+                }
+
+                val newTask = DownloadTaskUi(
+                    title = "\${task.title}$suffix",
+                    author = task.author,
+                    description = task.description,
+                    platform = task.platform,
+                    quality = newQuality,
+                    progress = 1f,
+                    stageLabel = "Сохранено в $folderLabel",
+                    speedText = "Готово",
+                    isCompleted = true,
+                    galleryUri = savedUri,
+                    thumbnailUrl = task.thumbnailUrl,
+                    sourceLink = null
+                )
+
+                _uiState.update { state ->
+                    state.copy(
+                        tasks = listOf(newTask) + state.tasks,
+                        mediaToolTargetTask = null,
+                        mediaToolStats = null,
+                        isProcessingMediaTool = false,
+                        mediaToolProgress = 0f,
+                        mediaToolLabel = "",
+                        clipboardNotice = "Готово! Сохранено в $folderLabel"
+                    )
+                }
+                persistCompletedHistory()
+            }.onFailure { err ->
+                _uiState.update { state ->
+                    state.copy(
+                        isProcessingMediaTool = false,
+                        mediaToolProgress = 0f,
+                        mediaToolLabel = "",
+                        clipboardNotice = "Ошибка обработки: \${err.localizedMessage ?: "неизвестный сбой"}"
+                    )
+                }
+            }
+        }
+    }
+
     fun selectQuality(quality: VideoQuality) {
         _uiState.update { it.copy(selectedQuality = quality) }
     }
 
     fun setAutoDetectClipboard(enabled: Boolean) {
         _uiState.update { it.copy(autoDetectClipboard = enabled) }
+    }
+
+    fun setOrganizeByPlatform(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ORGANIZE_BY_PLATFORM, enabled).apply()
+        _uiState.update { it.copy(organizeByPlatform = enabled) }
     }
 
     fun setThemeSeed(seed: ThemeSeed) {
@@ -2410,7 +2875,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         return@launch
                     }
                     DeleteMediaResult.Deleted -> {
-                        removeTaskFromState(task.id, "Видео удалено из приложения и галереи")
+                        removeTaskFromState(task.id, "Файл удалён из приложения и галереи")
                     }
                     DeleteMediaResult.Failed -> {
                         removeTaskFromState(task.id, "Удалено из списка приложения")
@@ -2429,7 +2894,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         if (task == null) return
         if (granted) {
-            removeTaskFromState(task.id, "Видео удалено из галереи")
+            removeTaskFromState(task.id, "Файл удалён из галереи")
         } else {
             _uiState.update { it.copy(clipboardNotice = "Удаление из галереи отменено") }
         }
@@ -2440,6 +2905,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 tasks = state.tasks.filterNot { it.id == taskId },
                 activePlayerTask = if (state.activePlayerTask?.id == taskId) null else state.activePlayerTask,
+                mediaToolTargetTask = if (state.mediaToolTargetTask?.id == taskId) null else state.mediaToolTargetTask,
                 clipboardNotice = notice
             )
         }
@@ -2452,6 +2918,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         quality: VideoQuality,
         notificationTitle: String
     ) {
+        val subdir = if (_uiState.value.organizeByPlatform) link.platform.folderName else null
         val job = viewModelScope.launch {
             val app = getApplication<Application>()
             val serviceIntent = Intent(app, DownloadForegroundService::class.java).apply {
@@ -2462,7 +2929,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             var lastNotifiedPercent = -1
 
             try {
-                val result = repository.downloadAndSaveToGallery(link, quality) { update ->
+                val result = repository.downloadAndSaveToGallery(link, quality, subdir) { update ->
                     val percent = (update.progress * 100).toInt().coerceIn(0, 100)
                     if (percent - lastNotifiedPercent >= 3 || percent >= 99) {
                         lastNotifiedPercent = percent
@@ -2492,6 +2959,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 result.onSuccess { uri ->
+                    val savedPath = if (quality == VideoQuality.AUDIO_M4A) {
+                        if (subdir != null) "Music/ClipVault/$subdir" else "Music/ClipVault"
+                    } else {
+                        if (subdir != null) "Movies/ClipVault/$subdir" else "Movies/ClipVault"
+                    }
                     _uiState.update { state ->
                         state.copy(
                             tasks = state.tasks.map { item ->
@@ -2500,7 +2972,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                         progress = 1f,
                                         isCompleted = true,
                                         error = null,
-                                        stageLabel = "Сохранено в Movies/ClipVault",
+                                        stageLabel = "Сохранено в $savedPath",
                                         speedText = "Готово",
                                         etaText = "",
                                         galleryUri = uri
@@ -2565,7 +3037,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     platform = platform,
                     quality = quality,
                     progress = 1f,
-                    stageLabel = "Сохранено в Movies/ClipVault",
+                    stageLabel = "Сохранено в галерее",
                     speedText = "Готово",
                     isCompleted = true,
                     galleryUri = uri,
@@ -2611,6 +3083,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         const val PREFS_NAME = "clipvault_history_prefs"
         const val KEY_HISTORY = "completed_tasks_json"
+        const val KEY_ORGANIZE_BY_PLATFORM = "organize_by_platform"
     }
 }
 `,
@@ -2620,7 +3093,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     name: 'MainActivity.kt',
     group: 'Jetpack Compose UI',
     language: 'kotlin',
-    summary: 'Точка входа: Edge-to-Edge Material 3 NavigationBar, перехват буфера обмена и автоматический BottomSheet.',
+    summary: 'Точка входа: навигация, приём Share-ссылок, отправка файлов в мессенджеры, фокус буфера и удаление из MediaStore.',
     content: `package com.clipvault.app
 
 import android.Manifest
@@ -2664,11 +3137,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.clipvault.app.data.VideoQuality
+import com.clipvault.app.ui.DownloadTaskUi
 import com.clipvault.app.ui.MainViewModel
 import com.clipvault.app.ui.screens.ClipboardPromptSheet
 import com.clipvault.app.ui.screens.GalleryScreen
 import com.clipvault.app.ui.screens.HomeScreen
 import com.clipvault.app.ui.screens.InAppVideoPlayerSheet
+import com.clipvault.app.ui.screens.MediaToolsBottomSheet
 import com.clipvault.app.ui.screens.SettingsScreen
 import com.clipvault.app.ui.theme.ClipVaultTheme
 import com.clipvault.app.ui.theme.NeonGlassBackdrop
@@ -2810,19 +3286,24 @@ class MainActivity : ComponentActivity() {
                                 onInspectClick = viewModel::inspectManualUrl,
                                 onCheckClipboard = viewModel::checkClipboardManually,
                                 onOpenPlayer = viewModel::openPlayer,
+                                onShareTask = ::shareTaskMedia,
                                 onRetryTask = viewModel::retryTask,
                                 onDeleteTask = viewModel::deleteTask
                             )
                             1 -> GalleryScreen(
                                 tasks = state.tasks.filter { it.isCompleted },
+                                organizeByPlatform = state.organizeByPlatform,
                                 modifier = Modifier.padding(innerPadding),
                                 onOpenPlayer = viewModel::openPlayer,
+                                onShareTask = ::shareTaskMedia,
+                                onOpenMediaTools = viewModel::openMediaTools,
                                 onDeleteTask = viewModel::deleteTask
                             )
                             else -> SettingsScreen(
                                 state = state,
                                 modifier = Modifier.padding(innerPadding),
                                 onToggleAutoClipboard = viewModel::setAutoDetectClipboard,
+                                onToggleOrganizeByPlatform = viewModel::setOrganizeByPlatform,
                                 onSelectSeed = viewModel::setThemeSeed
                             )
                         }
@@ -2844,13 +3325,48 @@ class MainActivity : ComponentActivity() {
                         state.activePlayerTask?.let { playerTask ->
                             InAppVideoPlayerSheet(
                                 task = playerTask,
+                                onShareTask = ::shareTaskMedia,
+                                onOpenMediaTools = viewModel::openMediaTools,
                                 onDeleteTask = viewModel::deleteTask,
                                 onDismiss = viewModel::closePlayer
+                            )
+                        }
+
+                        state.mediaToolTargetTask?.let { toolTask ->
+                            MediaToolsBottomSheet(
+                                task = toolTask,
+                                stats = state.mediaToolStats,
+                                isProcessing = state.isProcessingMediaTool,
+                                progress = state.mediaToolProgress,
+                                statusLabel = state.mediaToolLabel,
+                                onRunTool = { action, startMs, endMs ->
+                                    viewModel.runMediaTool(toolTask, action, startMs, endMs)
+                                },
+                                onDismiss = viewModel::closeMediaTools
                             )
                         }
                     }
                 }
             }
+        }
+    }
+
+    private fun shareTaskMedia(task: DownloadTaskUi) {
+        val uri = task.galleryUri ?: run {
+            Toast.makeText(this, "Файл ещё не сохранён", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val mimeType = if (task.quality == VideoQuality.AUDIO_M4A) "audio/mp4" else "video/mp4"
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, task.title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching {
+            startActivity(Intent.createChooser(shareIntent, "Отправить видео"))
+        }.onFailure {
+            Toast.makeText(this, "Не удалось открыть меню отправки", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -2900,7 +3416,7 @@ class MainActivity : ComponentActivity() {
     name: 'HomeScreen.kt',
     group: 'Jetpack Compose UI',
     language: 'kotlin',
-    summary: 'Главный экран: сетка загрузок по 3 колонки с видео-превью, полосой прогресса, просмотром и копированием описания.',
+    summary: 'Главный экран: буфер обмена, сетка загрузок с Share/Play/Copy/Delete и защита от повторного скачивания.',
     content: `package com.clipvault.app.ui.screens
 
 import android.content.Context
@@ -2927,6 +3443,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.*
@@ -2967,6 +3484,7 @@ fun HomeScreen(
     onInspectClick: () -> Unit,
     onCheckClipboard: () -> Unit,
     onOpenPlayer: (DownloadTaskUi) -> Unit,
+    onShareTask: (DownloadTaskUi) -> Unit = {},
     onRetryTask: (DownloadTaskUi) -> Unit = {},
     onDeleteTask: (DownloadTaskUi) -> Unit = {}
 ) {
@@ -3001,7 +3519,7 @@ fun HomeScreen(
                         )
                 )
                 Text(
-                    text = "YouTube · Instagram Reels · Rutube — прямо в галерею",
+                    text = "YouTube · Instagram · TikTok · VK · X · Rutube",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NeonTokens.TextSecondary
                 )
@@ -3125,6 +3643,7 @@ fun HomeScreen(
                             task = task,
                             modifier = Modifier.weight(1f),
                             onOpenPlayer = onOpenPlayer,
+                            onShareTask = onShareTask,
                             onShowError = { inspectedErrorTask = it },
                             onRequestDelete = { target ->
                                 if (target.isCompleted) {
@@ -3236,6 +3755,7 @@ private fun DownloadGridCard(
     task: DownloadTaskUi,
     modifier: Modifier = Modifier,
     onOpenPlayer: (DownloadTaskUi) -> Unit,
+    onShareTask: (DownloadTaskUi) -> Unit,
     onShowError: (DownloadTaskUi) -> Unit,
     onRequestDelete: (DownloadTaskUi) -> Unit
 ) {
@@ -3263,6 +3783,9 @@ private fun DownloadGridCard(
         VideoPlatform.YOUTUBE -> NeonTokens.Red
         VideoPlatform.INSTAGRAM -> Color(0xFFFF4D88)
         VideoPlatform.RUTUBE -> NeonTokens.Cyan
+        VideoPlatform.TIKTOK -> Color(0xFF00F2EA)
+        VideoPlatform.VK -> Color(0xFF4C8DFF)
+        VideoPlatform.X -> Color(0xFFE2E8F0)
     }
 
     NeonGlassCard(
@@ -3447,24 +3970,40 @@ private fun DownloadGridCard(
             } else if (task.isCompleted) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
                         onClick = { onOpenPlayer(task) },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(9.dp),
                         color = neon.primaryAccent.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, neon.primaryAccent.copy(alpha = 0.55f)),
                         modifier = Modifier
                             .weight(1f)
-                            .height(30.dp)
+                            .height(28.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = "Смотреть",
                                 tint = neon.primaryAccent,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { onShareTask(task) },
+                        shape = RoundedCornerShape(9.dp),
+                        color = Color(0x22FFFFFF),
+                        border = BorderStroke(1.dp, neon.primaryAccent.copy(alpha = 0.42f)),
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "Поделиться",
+                                tint = NeonTokens.TextPrimary,
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                     }
@@ -3473,17 +4012,17 @@ private fun DownloadGridCard(
                             clipboard.setText(AnnotatedString(task.description))
                             Toast.makeText(context, "Описание скопировано", Toast.LENGTH_SHORT).show()
                         },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(9.dp),
                         color = neon.secondaryAccent.copy(alpha = 0.14f),
                         border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.52f)),
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(28.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
                                 contentDescription = "Копировать описание",
                                 tint = neon.secondaryAccent,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                     }
@@ -3887,10 +4426,10 @@ fun ClipboardPromptSheet(
   },
   {
     path: 'app/src/main/java/com/clipvault/app/ui/screens/GalleryScreen.kt',
-    name: 'GalleryScreen.kt & InAppPlayer',
+    name: 'GalleryScreen.kt',
     group: 'Jetpack Compose UI',
     language: 'kotlin',
-    summary: 'Галерея, встроенный видеоплеер на Jetpack Media3 (ExoPlayer) и копирование описания внутри приложения.',
+    summary: 'Галерея, встроенный плеер Media3, панель локальной обработки (сжать/обрезать/M4A), отправка и настройки.',
     content: `package com.clipvault.app.ui.screens
 
 import android.content.Intent
@@ -3906,17 +4445,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -3928,22 +4467,37 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.clipvault.app.data.LocalMediaStats
+import com.clipvault.app.data.MediaToolAction
+import com.clipvault.app.data.VideoQuality
 import com.clipvault.app.ui.DownloadTaskUi
 import com.clipvault.app.ui.MainUiState
 import com.clipvault.app.ui.theme.LocalNeonPalette
 import com.clipvault.app.ui.theme.NeonGlassCard
 import com.clipvault.app.ui.theme.NeonTokens
 import com.clipvault.app.ui.theme.ThemeSeed
+import java.util.Locale
+
+private fun formatDurationMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val m = totalSec / 60L
+    val s = totalSec % 60L
+    return String.format(Locale.US, "%02d:%02d", m, s)
+}
 
 @Composable
 fun GalleryScreen(
     tasks: List<DownloadTaskUi>,
+    organizeByPlatform: Boolean,
     modifier: Modifier = Modifier,
     onOpenPlayer: (DownloadTaskUi) -> Unit,
+    onShareTask: (DownloadTaskUi) -> Unit = {},
+    onOpenMediaTools: (DownloadTaskUi) -> Unit = {},
     onDeleteTask: (DownloadTaskUi) -> Unit = {}
 ) {
     val neon = LocalNeonPalette.current
@@ -3973,7 +4527,11 @@ fun GalleryScreen(
                         )
                 )
                 Text(
-                    text = "Путь на устройстве: Movies/ClipVault",
+                    text = if (organizeByPlatform) {
+                        "Папки на устройстве: Movies/ClipVault/<Площадка>"
+                    } else {
+                        "Путь на устройстве: Movies/ClipVault"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = NeonTokens.TextSecondary
                 )
@@ -3991,7 +4549,7 @@ fun GalleryScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Скачанные ролики появятся здесь: их можно смотреть прямо в приложении или в системной галерее.",
+                        text = "Скачанные ролики появятся здесь: их можно смотреть, сжимать, обрезать, вырезать звук или сразу отправлять в мессенджеры.",
                         modifier = Modifier.padding(20.dp),
                         color = NeonTokens.TextSecondary
                     )
@@ -4000,6 +4558,7 @@ fun GalleryScreen(
         }
 
         items(tasks, key = { it.id }) { item ->
+            val isAudio = item.quality == VideoQuality.AUDIO_M4A
             NeonGlassCard(
                 onClick = { onOpenPlayer(item) },
                 shape = RoundedCornerShape(20.dp),
@@ -4009,74 +4568,147 @@ fun GalleryScreen(
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 84.dp, height = 56.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(
-                                width = 1.dp,
-                                color = neon.primaryAccent.copy(alpha = 0.35f),
-                                shape = RoundedCornerShape(12.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 84.dp, height = 56.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(
+                                    width = 1.dp,
+                                    color = neon.primaryAccent.copy(alpha = 0.35f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .background(Color(0xFF0A1428)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isAudio) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = neon.secondaryAccent,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            } else {
+                                VideoThumbnailPreview(
+                                    thumbnailUrl = item.thumbnailUrl,
+                                    galleryUri = item.galleryUri,
+                                    contentDescription = item.title,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = NeonTokens.TextPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            .background(Color(0xFF0A1428))
-                    ) {
-                        VideoThumbnailPreview(
-                            thumbnailUrl = item.thumbnailUrl,
-                            galleryUri = item.galleryUri,
-                            contentDescription = item.title,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = NeonTokens.TextPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "\${item.platform.displayName} · \${item.quality.label}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = NeonTokens.TextSecondary
-                        )
-                    }
-                    Surface(
-                        onClick = { onOpenPlayer(item) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = neon.secondaryAccent.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.62f)),
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.PlayArrow,
-                                contentDescription = "Смотреть",
-                                tint = neon.secondaryAccent
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "\${item.platform.displayName} · \${item.quality.label}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NeonTokens.TextSecondary
                             )
                         }
                     }
-                    Surface(
-                        onClick = { deleteConfirmTask = item },
-                        shape = RoundedCornerShape(14.dp),
-                        color = NeonTokens.Red.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.55f)),
-                        modifier = Modifier.size(40.dp)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.DeleteOutline,
-                                contentDescription = "Удалить",
-                                tint = NeonTokens.Red
-                            )
+                        Surface(
+                            onClick = { onOpenPlayer(item) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = neon.secondaryAccent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.58f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.PlayArrow,
+                                    contentDescription = "Смотреть",
+                                    tint = neon.secondaryAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (isAudio) "Слушать" else "Смотреть",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = neon.secondaryAccent
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = { onShareTask(item) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = neon.primaryAccent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, neon.primaryAccent.copy(alpha = 0.52f)),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Share,
+                                    contentDescription = "Поделиться файлом",
+                                    tint = neon.primaryAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        if (!isAudio) {
+                            Surface(
+                                onClick = { onOpenMediaTools(item) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0x22A855F7),
+                                border = BorderStroke(1.dp, Color(0x99C084FC)),
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.AutoFixHigh,
+                                        contentDescription = "Инструменты: сжать, обрезать, звук",
+                                        tint = Color(0xFFD8B4FE),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = { deleteConfirmTask = item },
+                            shape = RoundedCornerShape(12.dp),
+                            color = NeonTokens.Red.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.55f)),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Удалить",
+                                    tint = NeonTokens.Red,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -4090,7 +4722,7 @@ fun GalleryScreen(
             containerColor = NeonTokens.GlassSheet,
             titleContentColor = NeonTokens.TextPrimary,
             textContentColor = NeonTokens.TextSecondary,
-            title = { Text("Удалить видео?") },
+            title = { Text("Удалить файл?") },
             text = {
                 Text("«\${target.title}» будет удалено из приложения и из галереи устройства.")
             },
@@ -4121,6 +4753,8 @@ fun GalleryScreen(
 @Composable
 fun InAppVideoPlayerSheet(
     task: DownloadTaskUi,
+    onShareTask: (DownloadTaskUi) -> Unit = {},
+    onOpenMediaTools: (DownloadTaskUi) -> Unit = {},
     onDeleteTask: (DownloadTaskUi) -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -4128,6 +4762,7 @@ fun InAppVideoPlayerSheet(
     val clipboard = LocalClipboardManager.current
     val neon = LocalNeonPalette.current
     var showDeleteConfirm by remember(task.id) { mutableStateOf(false) }
+    val isAudio = task.quality == VideoQuality.AUDIO_M4A
 
     val exoPlayer = remember(task.galleryUri) {
         ExoPlayer.Builder(context).build().apply {
@@ -4168,13 +4803,13 @@ fun InAppVideoPlayerSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (task.galleryUri != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
+                        .aspectRatio(if (isAudio) 16f / 6f else 16f / 9f)
                         .clip(RoundedCornerShape(18.dp))
                         .border(
                             width = 1.dp,
@@ -4212,6 +4847,46 @@ fun InAppVideoPlayerSheet(
                 )
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = { onShareTask(task) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = neon.primaryAccent,
+                        contentColor = Color(0xFF03141F)
+                    )
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Поделиться", fontWeight = FontWeight.Bold)
+                }
+
+                if (!isAudio) {
+                    OutlinedButton(
+                        onClick = { onOpenMediaTools(task) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0x99C084FC)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color(0x22A855F7),
+                            contentColor = Color(0xFFE9D5FF)
+                        )
+                    ) {
+                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Сжать / Обрезка", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
+            }
+
             NeonGlassCard(
                 shape = RoundedCornerShape(18.dp),
                 borderColors = listOf(
@@ -4242,7 +4917,7 @@ fun InAppVideoPlayerSheet(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp),
+                            .height(46.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = neon.secondaryAccent,
@@ -4259,15 +4934,16 @@ fun InAppVideoPlayerSheet(
             task.galleryUri?.let { uri ->
                 OutlinedButton(
                     onClick = {
+                        val mime = if (isAudio) "audio/mp4" else "video/mp4"
                         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, "video/mp4")
+                            setDataAndType(uri, mime)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         context.startActivity(viewIntent)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .height(46.dp),
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, neon.primaryAccent.copy(alpha = 0.60f)),
                     colors = ButtonDefaults.outlinedButtonColors(
@@ -4277,7 +4953,7 @@ fun InAppVideoPlayerSheet(
                 ) {
                     Icon(Icons.Rounded.OpenInNew, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Открыть в системной галерее", fontWeight = FontWeight.SemiBold)
+                    Text("Открыть в системном плеере", fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -4285,7 +4961,7 @@ fun InAppVideoPlayerSheet(
                 onClick = { showDeleteConfirm = true },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .height(46.dp),
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.65f)),
                 colors = ButtonDefaults.outlinedButtonColors(
@@ -4295,7 +4971,7 @@ fun InAppVideoPlayerSheet(
             ) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Удалить видео из галереи", fontWeight = FontWeight.SemiBold)
+                Text("Удалить из галереи", fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -4306,7 +4982,7 @@ fun InAppVideoPlayerSheet(
             containerColor = NeonTokens.GlassSheet,
             titleContentColor = NeonTokens.TextPrimary,
             textContentColor = NeonTokens.TextSecondary,
-            title = { Text("Удалить видео?") },
+            title = { Text("Удалить файл?") },
             text = {
                 Text("«\${task.title}» будет удалено из приложения и из системной галереи.")
             },
@@ -4333,11 +5009,293 @@ fun InAppVideoPlayerSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MediaToolsBottomSheet(
+    task: DownloadTaskUi,
+    stats: LocalMediaStats?,
+    isProcessing: Boolean,
+    progress: Float,
+    statusLabel: String,
+    onRunTool: (MediaToolAction, Long, Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val neon = LocalNeonPalette.current
+    var selectedAction by remember(task.id) { mutableStateOf(MediaToolAction.COMPRESS_MESSENGER) }
+    val totalMs = (stats?.durationMs ?: 0L).coerceAtLeast(1000L)
+    var startMs by remember(task.id, totalMs) { mutableFloatStateOf(0f) }
+    var endMs by remember(task.id, totalMs) { mutableFloatStateOf(totalMs.toFloat()) }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!isProcessing) onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = NeonTokens.GlassSheet,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 12.dp)
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFFC084FC), neon.primaryAccent, neon.secondaryAccent)
+                        )
+                    )
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Локальная обработка видео",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = NeonTokens.TextPrimary
+                )
+                Text(
+                    text = buildString {
+                        append(task.title)
+                        if (stats != null && stats.sizeMb > 0f) {
+                            append(String.format(Locale.US, " · %.1f МБ", stats.sizeMb))
+                        }
+                        if (stats != null && stats.durationMs > 0L) {
+                            append(" · \${formatDurationMs(stats.durationMs)}")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NeonTokens.TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            MediaToolOptionCard(
+                title = "Сжать для отправки (720p MP4)",
+                subtitle = "Облегчает тяжёлое видео для быстрой пересылки в Telegram и мессенджеры",
+                icon = Icons.Rounded.Compress,
+                accent = neon.primaryAccent,
+                selected = selectedAction == MediaToolAction.COMPRESS_MESSENGER,
+                enabled = !isProcessing,
+                onClick = { selectedAction = MediaToolAction.COMPRESS_MESSENGER }
+            )
+
+            MediaToolOptionCard(
+                title = "Обрезать видео по краям",
+                subtitle = "Сохраняет выбранный фрагмент ролика в новый файл без лишних секунд",
+                icon = Icons.Rounded.ContentCut,
+                accent = Color(0xFFC084FC),
+                selected = selectedAction == MediaToolAction.TRIM,
+                enabled = !isProcessing,
+                onClick = { selectedAction = MediaToolAction.TRIM }
+            )
+
+            if (selectedAction == MediaToolAction.TRIM) {
+                NeonGlassCard(
+                    shape = RoundedCornerShape(16.dp),
+                    borderColors = listOf(
+                        Color(0x99C084FC),
+                        neon.primaryAccent.copy(alpha = 0.45f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val canTrim = (stats?.durationMs ?: 0L) >= 2000L
+                        if (!canTrim) {
+                            Text(
+                                text = "Слишком короткий ролик для обрезки (меньше 2 секунд).",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NeonTokens.TextSecondary
+                            )
+                        } else {
+                            Text(
+                                text = "Интервал: \${formatDurationMs(startMs.toLong())} — \${formatDurationMs(endMs.toLong())}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFFE9D5FF)
+                            )
+                            Text(
+                                text = "Начало (\${formatDurationMs(startMs.toLong())})",
+                                fontSize = 12.sp,
+                                color = NeonTokens.TextSecondary
+                            )
+                            Slider(
+                                value = startMs,
+                                onValueChange = { next ->
+                                    startMs = next.coerceAtMost((endMs - 1000f).coerceAtLeast(0f))
+                                },
+                                valueRange = 0f..totalMs.toFloat(),
+                                enabled = !isProcessing,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color(0xFFC084FC),
+                                    activeTrackColor = Color(0xFFC084FC)
+                                )
+                            )
+                            Text(
+                                text = "Конец (\${formatDurationMs(endMs.toLong())})",
+                                fontSize = 12.sp,
+                                color = NeonTokens.TextSecondary
+                            )
+                            Slider(
+                                value = endMs,
+                                onValueChange = { next ->
+                                    endMs = next.coerceAtLeast((startMs + 1000f).coerceAtMost(totalMs.toFloat()))
+                                },
+                                valueRange = 0f..totalMs.toFloat(),
+                                enabled = !isProcessing,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = neon.primaryAccent,
+                                    activeTrackColor = neon.primaryAccent
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            MediaToolOptionCard(
+                title = "Вырезать только звук (M4A)",
+                subtitle = "Сохраняет аудиодорожку в Music/ClipVault для музыки и подкастов",
+                icon = Icons.Rounded.MusicNote,
+                accent = neon.secondaryAccent,
+                selected = selectedAction == MediaToolAction.EXTRACT_AUDIO,
+                enabled = !isProcessing,
+                onClick = { selectedAction = MediaToolAction.EXTRACT_AUDIO }
+            )
+
+            if (isProcessing) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val percent = (progress * 100).toInt().coerceIn(0, 100)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = statusLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = neon.primaryAccent
+                        )
+                        Text(
+                            text = "$percent%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = neon.secondaryAccent
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0.03f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = neon.primaryAccent,
+                        trackColor = Color(0x661E2E4E)
+                    )
+                }
+            }
+
+            val trimInvalid = selectedAction == MediaToolAction.TRIM &&
+                ((stats?.durationMs ?: 0L) < 2000L || endMs - startMs < 500f)
+
+            Button(
+                onClick = {
+                    onRunTool(selectedAction, startMs.toLong(), endMs.toLong())
+                },
+                enabled = !isProcessing && !trimInvalid,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = neon.primaryAccent,
+                    contentColor = Color(0xFF03141F)
+                )
+            ) {
+                Text(
+                    text = if (isProcessing) "Выполняется на устройстве..." else "Выполнить и сохранить копию",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaToolOptionCard(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    NeonGlassCard(
+        onClick = if (enabled) onClick else null,
+        shape = RoundedCornerShape(16.dp),
+        borderColors = if (selected) {
+            listOf(accent.copy(alpha = 0.90f), accent.copy(alpha = 0.45f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.06f))
+        },
+        glassAlpha = if (selected) 0.86f else 0.60f
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = accent.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (selected) accent else NeonTokens.TextPrimary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 12.sp,
+                    color = NeonTokens.TextSecondary
+                )
+            }
+            RadioButton(
+                selected = selected,
+                onClick = if (enabled) onClick else null,
+                colors = RadioButtonDefaults.colors(
+                    selectedColor = accent,
+                    unselectedColor = NeonTokens.TextSecondary
+                )
+            )
+        }
+    }
+}
+
 @Composable
 fun SettingsScreen(
     state: MainUiState,
     modifier: Modifier = Modifier,
     onToggleAutoClipboard: (Boolean) -> Unit,
+    onToggleOrganizeByPlatform: (Boolean) -> Unit,
     onSelectSeed: (ThemeSeed) -> Unit
 ) {
     val neon = LocalNeonPalette.current
@@ -4402,6 +5360,48 @@ fun SettingsScreen(
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color(0xFF021C11),
                             checkedTrackColor = neon.secondaryAccent,
+                            uncheckedThumbColor = NeonTokens.TextSecondary,
+                            uncheckedTrackColor = Color(0xFF1A2540)
+                        )
+                    )
+                }
+            }
+        }
+
+        item {
+            NeonGlassCard(
+                shape = RoundedCornerShape(20.dp),
+                borderColors = listOf(
+                    neon.primaryAccent.copy(alpha = 0.52f),
+                    neon.secondaryAccent.copy(alpha = 0.36f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Папки по площадкам",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = NeonTokens.TextPrimary
+                        )
+                        Text(
+                            "Сортировать файлы по подпапкам: Movies/ClipVault/Instagram, TikTok, YouTube",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = NeonTokens.TextSecondary
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.organizeByPlatform,
+                        onCheckedChange = onToggleOrganizeByPlatform,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF03141F),
+                            checkedTrackColor = neon.primaryAccent,
                             uncheckedThumbColor = NeonTokens.TextSecondary,
                             uncheckedTrackColor = Color(0xFF1A2540)
                         )
@@ -4478,25 +5478,26 @@ fun SettingsScreen(
     name: 'README.md',
     group: 'Docs',
     language: 'markdown',
-    summary: 'Подробная документация ClipVault: возможности, архитектура Kotlin-модулей и сборка APK.',
+    summary: 'Подробная документация ClipVault: 6 площадок, инструменты обработки, архитектура и сборка APK.',
     content: `# ClipVault — Android Video Downloader
 
-Локальный загрузчик видео для Android (**Kotlin · Jetpack Compose · Android 8–15**) без рекламы, подписок, серверов-посредников и аналитики. Скачивает ролики с **YouTube**, **Instagram** (Reels, Posts, \`/share/\`) и **Rutube** напрямую с устройства на максимальной скорости интернет-канала и сохраняет их в системную галерею (\`Movies/ClipVault\`).
+Локальный загрузчик видео для Android (**Kotlin · Jetpack Compose · Android 8–15**) без рекламы, подписок, серверов-посредников и аналитики. Скачивает ролики с **YouTube**, **Instagram** (Reels, Posts, \`/share/\`), **TikTok** (без водяного знака), **VK Видео / VK Клипы**, **X (Twitter)** и **Rutube** напрямую с устройства на максимальной скорости интернет-канала.
 
 ---
 
 ## Возможности
 
-- **Полностью локально и без рекламы** — извлечение потоков и сборка MP4 происходят прямо на телефоне через встроенные \`youtubedl-android\` + \`FFmpeg\`.
-- **Максимальная скорость** — многопоточная загрузка фрагментов (\`--concurrent-fragments 4\`, \`--http-chunk-size 10M\`), поддержка разрешений вплоть до \`2160p 4K\` (включая вертикальные Reels/Shorts) и извлечения аудио \`M4A\`.
+- **6 площадок без рекламы и подписок** — локальное извлечение потоков и сборка MP4 прямо на телефоне через встроенные \`youtubedl-android\` + \`FFmpeg\`.
+- **Максимальная скорость** — многопоточная загрузка фрагментов (\`--concurrent-fragments 4\`, \`--http-chunk-size 10M\`), поддержка разрешений вплоть до \`2160p 4K\` (включая вертикальные Reels/Shorts/TikTok) и извлечения аудио \`M4A\`.
 - **Умный перехват ссылок**:
-  - автоматическое чтение буфера обмена при открытии/возврате фокуса (\`ClipboardManager\`, совместимо с ограничениями Android 10–15);
+  - автоматическое чтение буфера обмена при открытии/возврате фокуса (\`ClipboardManager\`, совместимо с Android 10–15);
   - ручная кнопка **«Из буфера»** на главном экране;
-  - приём ссылок напрямую через системное меню **«Поделиться»** из YouTube, Instagram и Rutube.
-- **Защита от дубликатов** — перед повторным скачиванием приложение проверяет историю загрузок и наличие файла в \`MediaStore\`, показывает предупреждение и запрашивает подтверждение.
-- **Встроенный плеер и управление галереей** — просмотр скачанных роликов прямо в приложении (\`Media3 ExoPlayer\`), копирование описания видео в один тап и прямое удаление файлов из галереи (\`ContentResolver.delete\` с поддержкой \`RecoverableSecurityException\` на Android 10+).
-- **Неоновый стекломорфизм и живой шейдерный фон** — кастомная стеклянная дизайн-система (\`Cyan · Green · Red\` и переключатель тем, включая \`Material You\` на Android 12+) поверх плавного \`AGSL RuntimeShader\` фона (\`LiquidWaveBackgroundView\` на Android 13+ и \`RadialGradient\` fallback для Android 8–12).
-- **Устойчивость к сбоям** — автоматический фолбэк селекторов форматов, разрешение редиректов \`/share/\` и повторная попытка с обновлением экстрактора и подробным отчётом об ошибке при сбое.
+  - приём ссылок через системное меню **«Поделиться»** из любого приложения.
+- **Быстрая отправка файла («Поделиться»)** — отправка готового MP4 или M4A напрямую из карточки загрузки, галереи или встроенного плеера в Telegram и другие мессенджеры (\`Intent.ACTION_SEND\`).
+- **Локальная обработка видео (Media3 Transformer)** — сжатие тяжёлого ролика в компактный \`720p MP4\` для быстрой отправки, обрезка по краям (\`Start — End\`) и извлечение только аудиодорожки (\`M4A\` в \`Music/ClipVault\`) прямо на устройстве.
+- **Сортировка по папкам площадок** — опция в настройках позволяет сохранять файлы либо в общую папку \`Movies/ClipVault\`, либо по подпапкам (\`Movies/ClipVault/TikTok\`, \`Instagram\`, \`YouTube\`, \`VK\`, \`X\`, \`Rutube\`).
+- **Защита от дубликатов и управление галереей** — проверка истории и наличия файла в \`MediaStore\`, встроенный плеер \`Media3 ExoPlayer\`, копирование описания и удаление роликов прямо из приложения (\`RecoverableSecurityException\` на Android 10+).
+- **Неоновый стекломорфизм и живой шейдерный фон** — плавный \`AGSL RuntimeShader\` (\`LiquidWaveBackgroundView\` на Android 13+ и \`RadialGradient\` fallback для Android 8–12) без резкой точки схождения в центре.
 
 ---
 
@@ -4506,16 +5507,17 @@ fun SettingsScreen(
 ├── .github/workflows/android-apk.yml          # Автосборка app-debug.apk в GitHub Actions
 ├── app/src/main/java/com/clipvault/app/
 │   ├── ClipVaultApp.kt                        # Инициализация YoutubeDL, FFmpeg и автообновления
-│   ├── MainActivity.kt                        # Навигация, Share-intent, фокус буфера, MediaStore delete
+│   ├── MainActivity.kt                        # Навигация, Share-intent, экспорт файла, MediaStore delete
 │   ├── data/
-│   │   ├── ClipboardLinkMonitor.kt            # Парсинг и нормализация URL (YT / IG / Rutube)
+│   │   ├── ClipboardLinkMonitor.kt            # Парсинг URL (YT, IG, TikTok, VK, X, Rutube)
 │   │   ├── VideoExtractorRepository.kt        # Извлечение, многопоточная загрузка, retry-логика
-│   │   ├── GalleryMediaSaver.kt               # Запись/удаление в MediaStore и проверка дубликатов
+│   │   ├── MediaToolsProcessor.kt             # Локальное сжатие 720p, обрезка и извлечение M4A (Media3)
+│   │   ├── GalleryMediaSaver.kt               # Запись/удаление в MediaStore и папки по площадкам
 │   │   └── DownloadForegroundService.kt       # Уведомление и прогресс фоновой загрузки
 │   └── ui/
-│       ├── MainViewModel.kt                   # Состояние очереди, дубликатов, настроек и ошибок
+│       ├── MainViewModel.kt                   # Состояние очереди, дубликатов, настроек и обработки
 │       ├── screens/HomeScreen.kt              # Главный экран, буфер, сетка загрузок, шторка качества
-│       ├── screens/GalleryScreen.kt           # Галерея, настройки тем, встроенный видеоплеер
+│       ├── screens/GalleryScreen.kt           # Галерея, плеер, инструменты обработки и настройки
 │       └── theme/
 │           ├── Theme.kt                       # Токены неонового стекломорфизма и карточки
 │           └── LiquidWaveBackgroundView.kt    # Живой AGSL RuntimeShader фон (Android 13+)
@@ -4527,34 +5529,20 @@ fun SettingsScreen(
 ## Сборка APK на GitHub Actions (без Android Studio)
 
 1. Распакуйте скачанный архив в корень репозитория так, чтобы workflow-файл находился по пути \`.github/workflows/android-apk.yml\`.
-   > Если загружаете файлы через веб-интерфейс GitHub, создайте \`.github/workflows/android-apk.yml\` вручную через **Add file → Create new file**, так как браузер при drag-and-drop часто пропускает скрытые папки с точкой.
 2. Отправьте проект в репозиторий:
    \`\`\`bash
    git add .
-   git commit -m "Initial ClipVault commit"
+   git commit -m "Update ClipVault"
    git push
    \`\`\`
 3. Откройте вкладку **Actions → Build Android APK** и скачайте готовый **app-debug.apk** из раздела **Artifacts** (\`ClipVault-Debug-APK-...\`).
-4. При создании тега вида \`v1.0.0\` готовый \`app-debug.apk\` автоматически прикрепится к **GitHub Releases**.
 
 ---
 
 ## Локальная сборка в Android Studio
 
 1. Откройте корневую папку проекта в **Android Studio Ladybug (2024.2)** или новее (JDK 17).
-2. Дождитесь завершения синхронизации Gradle.
-3. Подключите смартфон по USB/Wi-Fi (или выберите эмулятор) и нажмите **Run** (\`Shift + F10\`), либо соберите APK из терминала:
-   \`\`\`bash
-   ./gradlew assembleDebug
-   \`\`\`
-
----
-
-## Требования
-
-- **Android**: \`minSdk 26\` (Android 8.0) · \`targetSdk 35\` (Android 15)
-- **JDK**: 17
-- **Gradle**: 8.10.2
+2. Дождитесь завершения синхронизации Gradle и нажмите **Run** (\`Shift + F10\`), либо выполните \`./gradlew assembleDebug\`.
 `,
   },
 ];

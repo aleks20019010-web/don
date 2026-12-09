@@ -1,12 +1,11 @@
 import express from 'express';
-import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-type Platform = 'youtube' | 'instagram' | 'rutube';
+export type Platform = 'youtube' | 'instagram' | 'rutube' | 'tiktok' | 'vk' | 'x';
 
 interface ParsedVideoUrl {
   platform: Platform;
@@ -24,6 +23,24 @@ const ALLOWED_HOSTS = new Set([
   'www.rutube.ru',
   'instagram.com',
   'www.instagram.com',
+  'tiktok.com',
+  'www.tiktok.com',
+  'm.tiktok.com',
+  'vm.tiktok.com',
+  'vt.tiktok.com',
+  'vk.com',
+  'm.vk.com',
+  'vk.ru',
+  'vkvideo.ru',
+  'm.vkvideo.ru',
+  'x.com',
+  'www.x.com',
+  'mobile.x.com',
+  'twitter.com',
+  'www.twitter.com',
+  'mobile.twitter.com',
+  'fxtwitter.com',
+  'vxtwitter.com',
 ]);
 
 function parseAndValidateVideoUrl(rawUrl: string): ParsedVideoUrl | null {
@@ -92,6 +109,13 @@ function parseAndValidateVideoUrl(rawUrl: string): ParsedVideoUrl | null {
 
   if (host.endsWith('instagram.com')) {
     const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments[0] === 'share' && segments.length >= 2) {
+      return {
+        platform: 'instagram',
+        videoId: segments[segments.length - 1],
+        canonicalUrl: `${parsed.origin}${parsed.pathname}`,
+      };
+    }
     const idx = segments.findIndex((s) => s === 'reel' || s === 'reels' || s === 'p' || s === 'tv');
     const code = idx >= 0 ? segments[idx + 1] : undefined;
     if (!code || !/^[a-zA-Z0-9_-]{5,32}$/.test(code)) return null;
@@ -103,15 +127,69 @@ function parseAndValidateVideoUrl(rawUrl: string): ParsedVideoUrl | null {
     };
   }
 
+  if (host.endsWith('tiktok.com')) {
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments.length === 0) return null;
+    const videoIdx = segments.indexOf('video');
+    const id =
+      videoIdx >= 0 && videoIdx + 1 < segments.length
+        ? segments[videoIdx + 1]
+        : segments[segments.length - 1];
+    if (!id) return null;
+    return {
+      platform: 'tiktok',
+      videoId: id,
+      canonicalUrl: `${parsed.origin}${parsed.pathname}`,
+    };
+  }
+
+  if (host.endsWith('vk.com') || host.endsWith('vk.ru') || host.endsWith('vkvideo.ru')) {
+    const zParam = parsed.searchParams.get('z') || '';
+    const match = `${zParam} ${parsed.pathname}`.match(/(video|clip)(-?\d+_\d+)/i);
+    if (match) {
+      const kind = match[1].toLowerCase();
+      const numId = match[2];
+      const domain = host.endsWith('vkvideo.ru') ? 'vkvideo.ru' : 'vk.com';
+      return {
+        platform: 'vk',
+        videoId: `${kind}${numId}`,
+        canonicalUrl: `https://${domain}/${kind}${numId}`,
+      };
+    }
+    return null;
+  }
+
+  if (
+    host.endsWith('x.com') ||
+    host.endsWith('twitter.com') ||
+    host === 'fxtwitter.com' ||
+    host === 'vxtwitter.com'
+  ) {
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    const statusIdx = segments.indexOf('status');
+    const statusId = statusIdx >= 0 ? segments[statusIdx + 1]?.replace(/\D+/g, '') : undefined;
+    if (!statusId) return null;
+    return {
+      platform: 'x',
+      videoId: statusId,
+      canonicalUrl: `https://x.com/i/status/${statusId}`,
+    };
+  }
+
   return null;
 }
 
 function buildQualityOptions(platform: Platform) {
-  if (platform === 'instagram') {
+  if (platform === 'instagram' || platform === 'tiktok' || platform === 'x') {
     return [
-      { id: '1080p', label: '1080p Full HD', codec: 'MP4 · H.264 + AAC', estimatedSize: '42.6 MB' },
-      { id: '720p', label: '720p HD', codec: 'MP4 · H.264 + AAC', estimatedSize: '21.4 MB' },
-      { id: 'audio', label: 'Только аудио', codec: 'M4A · 256 kbps', estimatedSize: '4.1 MB' },
+      {
+        id: '1080p',
+        label: platform === 'tiktok' ? '1080p без водяного знака' : '1080p Full HD',
+        codec: 'MP4 · H.264 + AAC',
+        estimatedSize: '36.8 MB',
+      },
+      { id: '720p', label: '720p HD', codec: 'MP4 · H.264 + AAC', estimatedSize: '18.4 MB' },
+      { id: 'audio', label: 'Только аудио', codec: 'M4A · 256 kbps', estimatedSize: '3.8 MB' },
     ];
   }
   return [
@@ -143,7 +221,8 @@ async function startServer() {
     if (!parsed) {
       res.status(400).json({
         ok: false,
-        error: 'Поддерживаются только прямые ссылки на YouTube, Instagram (Reels/Post) и Rutube.',
+        error:
+          'Поддерживаются прямые ссылки YouTube, Instagram, Rutube, TikTok, VK Видео и X (Twitter).',
       });
       return;
     }
@@ -159,8 +238,14 @@ async function startServer() {
         });
         if (response.ok) {
           const data = (await response.json()) as { title?: string; author_name?: string };
-          const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : `YouTube Video (${parsed.videoId})`;
-          const author = typeof data.author_name === 'string' && data.author_name.trim() ? data.author_name.trim() : 'YouTube Creator';
+          const title =
+            typeof data.title === 'string' && data.title.trim()
+              ? data.title.trim()
+              : `YouTube Video (${parsed.videoId})`;
+          const author =
+            typeof data.author_name === 'string' && data.author_name.trim()
+              ? data.author_name.trim()
+              : 'YouTube Creator';
           res.json({
             ok: true,
             platform: 'youtube',
@@ -168,7 +253,7 @@ async function startServer() {
             canonicalUrl: parsed.canonicalUrl,
             title,
             author,
-            description: `${title}\n\nКанал: ${author}\nИсточник: ${parsed.canonicalUrl}\nВ Android-приложении ClipVault полное описание подтягивается напрямую через yt-dlp --skip-download.`,
+            description: `${title}\n\nКанал: ${author}\nИсточник: ${parsed.canonicalUrl}`,
             duration: '04:32',
             liveMetadata: true,
             qualities,
@@ -176,7 +261,7 @@ async function startServer() {
           return;
         }
       } catch {
-        // Network restricted or timeout: return clean structured inspection payload
+        // Fallback below
       }
       res.json({
         ok: true,
@@ -185,8 +270,57 @@ async function startServer() {
         canonicalUrl: parsed.canonicalUrl,
         title: `YouTube · ${parsed.videoId}`,
         author: 'YouTube Channel',
-        description: `Видео с YouTube (${parsed.videoId}).\nСсылка: ${parsed.canonicalUrl}\nПоддерживает скачивание в 4K / 1080p MP4 с сохранением в Movies/ClipVault.`,
+        description: `Видео с YouTube (${parsed.videoId}).\nСсылка: ${parsed.canonicalUrl}`,
         duration: '04:32',
+        liveMetadata: false,
+        qualities,
+      });
+      return;
+    }
+
+    if (parsed.platform === 'tiktok') {
+      try {
+        const oembedUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(parsed.canonicalUrl)}`;
+        const response = await fetch(oembedUrl, {
+          signal: AbortSignal.timeout(4500),
+          headers: { Accept: 'application/json' },
+        });
+        if (response.ok) {
+          const data = (await response.json()) as { title?: string; author_name?: string };
+          const title =
+            typeof data.title === 'string' && data.title.trim()
+              ? data.title.trim()
+              : `TikTok · ${parsed.videoId}`;
+          const author =
+            typeof data.author_name === 'string' && data.author_name.trim()
+              ? `@${data.author_name.trim()}`
+              : '@tiktok';
+          res.json({
+            ok: true,
+            platform: 'tiktok',
+            videoId: parsed.videoId,
+            canonicalUrl: parsed.canonicalUrl,
+            title,
+            author,
+            description: `${title}\nАвтор: ${author}\nИсточник: ${parsed.canonicalUrl}`,
+            duration: '00:34',
+            liveMetadata: true,
+            qualities,
+          });
+          return;
+        }
+      } catch {
+        // Fallback below
+      }
+      res.json({
+        ok: true,
+        platform: 'tiktok',
+        videoId: parsed.videoId,
+        canonicalUrl: parsed.canonicalUrl,
+        title: `TikTok · ${parsed.videoId.slice(0, 10)}`,
+        author: '@tiktok.creator',
+        description: `TikTok без водяного знака (${parsed.videoId}).\nСсылка: ${parsed.canonicalUrl}`,
+        duration: '00:34',
         liveMetadata: false,
         qualities,
       });
@@ -207,8 +341,14 @@ async function startServer() {
             duration?: number;
             author?: { name?: string };
           };
-          const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : `Rutube · ${parsed.videoId.slice(0, 8)}`;
-          const author = typeof data.author?.name === 'string' && data.author.name.trim() ? data.author.name.trim() : 'Rutube Автор';
+          const title =
+            typeof data.title === 'string' && data.title.trim()
+              ? data.title.trim()
+              : `Rutube · ${parsed.videoId.slice(0, 8)}`;
+          const author =
+            typeof data.author?.name === 'string' && data.author.name.trim()
+              ? data.author.name.trim()
+              : 'Rutube Автор';
           const description =
             typeof data.description === 'string' && data.description.trim()
               ? data.description.trim()
@@ -237,8 +377,40 @@ async function startServer() {
         canonicalUrl: parsed.canonicalUrl,
         title: `Rutube Видео · ${parsed.videoId.slice(0, 10)}`,
         author: 'Rutube Канал',
-        description: `Ролик Rutube (${parsed.videoId.slice(0, 10)}).\nСсылка: ${parsed.canonicalUrl}\nСохраняется в системную галерею в формате MP4 (H.264 + AAC).`,
+        description: `Ролик Rutube (${parsed.videoId.slice(0, 10)}).\nСсылка: ${parsed.canonicalUrl}`,
         duration: '03:14',
+        liveMetadata: false,
+        qualities,
+      });
+      return;
+    }
+
+    if (parsed.platform === 'vk') {
+      res.json({
+        ok: true,
+        platform: 'vk',
+        videoId: parsed.videoId,
+        canonicalUrl: parsed.canonicalUrl,
+        title: `VK Видео · ${parsed.videoId}`,
+        author: 'VK Сообщество',
+        description: `Ролик из VK Видео (${parsed.videoId}).\nСсылка: ${parsed.canonicalUrl}`,
+        duration: '01:52',
+        liveMetadata: false,
+        qualities,
+      });
+      return;
+    }
+
+    if (parsed.platform === 'x') {
+      res.json({
+        ok: true,
+        platform: 'x',
+        videoId: parsed.videoId,
+        canonicalUrl: parsed.canonicalUrl,
+        title: `X Post · ${parsed.videoId}`,
+        author: '@x_author',
+        description: `Видео из поста X (Twitter) · ${parsed.canonicalUrl}`,
+        duration: '00:58',
         liveMetadata: false,
         qualities,
       });
@@ -252,7 +424,7 @@ async function startServer() {
       canonicalUrl: parsed.canonicalUrl,
       title: `Instagram Reel · ${parsed.videoId}`,
       author: '@creator',
-      description: `Instagram Reel (${parsed.videoId}) · ${parsed.canonicalUrl}\n#reels #video #clipvault — описание готово к копированию в один клик.`,
+      description: `Instagram Reel (${parsed.videoId}) · ${parsed.canonicalUrl}\n#reels #video #clipvault`,
       duration: '00:48',
       liveMetadata: false,
       qualities,

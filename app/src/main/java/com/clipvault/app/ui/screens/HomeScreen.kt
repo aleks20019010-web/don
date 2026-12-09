@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.*
@@ -64,6 +65,7 @@ fun HomeScreen(
     onInspectClick: () -> Unit,
     onCheckClipboard: () -> Unit,
     onOpenPlayer: (DownloadTaskUi) -> Unit,
+    onShareTask: (DownloadTaskUi) -> Unit = {},
     onRetryTask: (DownloadTaskUi) -> Unit = {},
     onDeleteTask: (DownloadTaskUi) -> Unit = {}
 ) {
@@ -98,7 +100,7 @@ fun HomeScreen(
                         )
                 )
                 Text(
-                    text = "YouTube · Instagram Reels · Rutube — прямо в галерею",
+                    text = "YouTube · Instagram · TikTok · VK · X · Rutube",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NeonTokens.TextSecondary
                 )
@@ -222,6 +224,7 @@ fun HomeScreen(
                             task = task,
                             modifier = Modifier.weight(1f),
                             onOpenPlayer = onOpenPlayer,
+                            onShareTask = onShareTask,
                             onShowError = { inspectedErrorTask = it },
                             onRequestDelete = { target ->
                                 if (target.isCompleted) {
@@ -333,6 +336,7 @@ private fun DownloadGridCard(
     task: DownloadTaskUi,
     modifier: Modifier = Modifier,
     onOpenPlayer: (DownloadTaskUi) -> Unit,
+    onShareTask: (DownloadTaskUi) -> Unit,
     onShowError: (DownloadTaskUi) -> Unit,
     onRequestDelete: (DownloadTaskUi) -> Unit
 ) {
@@ -360,6 +364,9 @@ private fun DownloadGridCard(
         VideoPlatform.YOUTUBE -> NeonTokens.Red
         VideoPlatform.INSTAGRAM -> Color(0xFFFF4D88)
         VideoPlatform.RUTUBE -> NeonTokens.Cyan
+        VideoPlatform.TIKTOK -> Color(0xFF00F2EA)
+        VideoPlatform.VK -> Color(0xFF4C8DFF)
+        VideoPlatform.X -> Color(0xFFE2E8F0)
     }
 
     NeonGlassCard(
@@ -544,24 +551,40 @@ private fun DownloadGridCard(
             } else if (task.isCompleted) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
                         onClick = { onOpenPlayer(task) },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(9.dp),
                         color = neon.primaryAccent.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, neon.primaryAccent.copy(alpha = 0.55f)),
                         modifier = Modifier
                             .weight(1f)
-                            .height(30.dp)
+                            .height(28.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = "Смотреть",
                                 tint = neon.primaryAccent,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { onShareTask(task) },
+                        shape = RoundedCornerShape(9.dp),
+                        color = Color(0x22FFFFFF),
+                        border = BorderStroke(1.dp, neon.primaryAccent.copy(alpha = 0.42f)),
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "Поделиться",
+                                tint = NeonTokens.TextPrimary,
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                     }
@@ -570,17 +593,17 @@ private fun DownloadGridCard(
                             clipboard.setText(AnnotatedString(task.description))
                             Toast.makeText(context, "Описание скопировано", Toast.LENGTH_SHORT).show()
                         },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(9.dp),
                         color = neon.secondaryAccent.copy(alpha = 0.14f),
                         border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.52f)),
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(28.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
                                 contentDescription = "Копировать описание",
                                 tint = neon.secondaryAccent,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                     }

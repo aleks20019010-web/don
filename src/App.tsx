@@ -15,23 +15,47 @@ import { LiquidWaveCanvas } from './components/LiquidWaveCanvas';
 const SAMPLE_CLIPBOARD_LINKS = [
   {
     id: 'yt',
-    label: 'Скопировать ссылку YouTube',
-    meta: 'youtube.com/watch?v=dQw4w9WgXcQ · 4K MP4',
+    label: 'YouTube (4K MP4)',
+    meta: 'youtube.com/watch?v=dQw4w9WgXcQ',
     url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
     accent: '#FF2E63',
     border: 'border-[#FF2E63]/35 hover:border-[#FF2E63]/70',
   },
   {
     id: 'ig',
-    label: 'Скопировать ссылку Instagram Reels',
-    meta: 'instagram.com/reel/C9xK2mLpQ8v/ · 1080p',
+    label: 'Instagram Reels',
+    meta: 'instagram.com/reel/C9xK2mLpQ8v/',
     url: 'https://www.instagram.com/reel/C9xK2mLpQ8v/',
     accent: '#00FF9D',
     border: 'border-[#00FF9D]/35 hover:border-[#00FF9D]/70',
   },
   {
+    id: 'tt',
+    label: 'TikTok (без вотермарки)',
+    meta: 'tiktok.com/@scout2015/video/6718335390845095173',
+    url: 'https://www.tiktok.com/@scout2015/video/6718335390845095173',
+    accent: '#00F2EA',
+    border: 'border-[#00F2EA]/35 hover:border-[#00F2EA]/70',
+  },
+  {
+    id: 'vk',
+    label: 'VK Видео / Клипы',
+    meta: 'vk.com/video-22822305_456241864',
+    url: 'https://vk.com/video-22822305_456241864',
+    accent: '#4C8DFF',
+    border: 'border-[#4C8DFF]/35 hover:border-[#4C8DFF]/70',
+  },
+  {
+    id: 'x',
+    label: 'X (Twitter) Видео',
+    meta: 'x.com/i/status/1823456789012345678',
+    url: 'https://x.com/i/status/1823456789012345678',
+    accent: '#E2E8F0',
+    border: 'border-white/30 hover:border-white/65',
+  },
+  {
     id: 'rt',
-    label: 'Скопировать ссылку Rutube',
+    label: 'Rutube (HLS)',
     meta: 'rutube.ru/video/c6b8e0d8c52c0c4b62e1e0f2d4b5a7c1/',
     url: 'https://rutube.ru/video/c6b8e0d8c52c0c4b62e1e0f2d4b5a7c1/',
     accent: '#00E5FF',
@@ -152,7 +176,7 @@ export default function App() {
                 Kotlin 2.0 · Jetpack Compose · Неоновый стекломорфизм · Android 8–15
               </p>
               <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-white leading-[1.12]">
-                Загрузчик видео в неоновом стекломорфизме для YouTube, Instagram и Rutube
+                Загрузчик видео в неоновом стекломорфизме: 6 площадок без рекламы
               </h1>
               <div
                 className="h-1 w-32 rounded-full"
@@ -161,9 +185,9 @@ export default function App() {
                 }}
               />
               <p className="text-base text-[#B6C6E3] leading-relaxed max-w-[62ch]">
-                Интерактивный прототип и полный исходный код Android-приложения на Kotlin.
-                Автоматически считывает ссылки из буфера обмена при открытии, выбирает максимальное
-                качество MP4 и сохраняет ролики напрямую в системную галерею через MediaStore.
+                YouTube, Instagram Reels, TikTok (без водяного знака), VK Видео, X и Rutube.
+                Автоперехват буфера обмена, локальное сжатие и обрезка видео, извлечение аудио M4A и
+                быстрая отправка готового файла прямо в мессенджеры.
               </p>
             </div>
 
@@ -174,22 +198,22 @@ export default function App() {
                   Проверка автоперехвата из буфера обмена
                 </h2>
                 <p className="text-sm text-[#A7B7D6]">
-                  Нажмите на любую кнопку, чтобы имитировать копирование ссылки в стороннем
-                  приложении — экран смартфона справа сразу откроет шторку загрузки.
+                  Нажмите на любую площадку, чтобы имитировать копирование ссылки — экран смартфона
+                  справа сразу откроет шторку загрузки.
                 </p>
               </div>
 
-              <div className="space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {SAMPLE_CLIPBOARD_LINKS.map((sample) => (
                   <button
                     key={sample.id}
                     type="button"
                     onClick={() => void handleSimulateClipboard(sample.url)}
-                    className={`w-full min-h-[48px] rounded-xl border ${sample.border} neon-glass-soft hover:bg-white/[0.06] px-4 py-3 flex items-center justify-between gap-4 text-left transition-colors`}
+                    className={`w-full min-h-[48px] rounded-xl border ${sample.border} neon-glass-soft hover:bg-white/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors`}
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-white truncate">{sample.label}</p>
-                      <p className="text-xs font-mono text-[#9BB0D4] truncate mt-0.5">
+                      <p className="text-[11px] font-mono text-[#9BB0D4] truncate mt-0.5">
                         {sample.meta}
                       </p>
                     </div>

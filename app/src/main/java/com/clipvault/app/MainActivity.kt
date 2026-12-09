@@ -41,11 +41,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.clipvault.app.data.VideoQuality
+import com.clipvault.app.ui.DownloadTaskUi
 import com.clipvault.app.ui.MainViewModel
 import com.clipvault.app.ui.screens.ClipboardPromptSheet
 import com.clipvault.app.ui.screens.GalleryScreen
 import com.clipvault.app.ui.screens.HomeScreen
 import com.clipvault.app.ui.screens.InAppVideoPlayerSheet
+import com.clipvault.app.ui.screens.MediaToolsBottomSheet
 import com.clipvault.app.ui.screens.SettingsScreen
 import com.clipvault.app.ui.theme.ClipVaultTheme
 import com.clipvault.app.ui.theme.NeonGlassBackdrop
@@ -187,19 +190,24 @@ class MainActivity : ComponentActivity() {
                                 onInspectClick = viewModel::inspectManualUrl,
                                 onCheckClipboard = viewModel::checkClipboardManually,
                                 onOpenPlayer = viewModel::openPlayer,
+                                onShareTask = ::shareTaskMedia,
                                 onRetryTask = viewModel::retryTask,
                                 onDeleteTask = viewModel::deleteTask
                             )
                             1 -> GalleryScreen(
                                 tasks = state.tasks.filter { it.isCompleted },
+                                organizeByPlatform = state.organizeByPlatform,
                                 modifier = Modifier.padding(innerPadding),
                                 onOpenPlayer = viewModel::openPlayer,
+                                onShareTask = ::shareTaskMedia,
+                                onOpenMediaTools = viewModel::openMediaTools,
                                 onDeleteTask = viewModel::deleteTask
                             )
                             else -> SettingsScreen(
                                 state = state,
                                 modifier = Modifier.padding(innerPadding),
                                 onToggleAutoClipboard = viewModel::setAutoDetectClipboard,
+                                onToggleOrganizeByPlatform = viewModel::setOrganizeByPlatform,
                                 onSelectSeed = viewModel::setThemeSeed
                             )
                         }
@@ -221,13 +229,48 @@ class MainActivity : ComponentActivity() {
                         state.activePlayerTask?.let { playerTask ->
                             InAppVideoPlayerSheet(
                                 task = playerTask,
+                                onShareTask = ::shareTaskMedia,
+                                onOpenMediaTools = viewModel::openMediaTools,
                                 onDeleteTask = viewModel::deleteTask,
                                 onDismiss = viewModel::closePlayer
+                            )
+                        }
+
+                        state.mediaToolTargetTask?.let { toolTask ->
+                            MediaToolsBottomSheet(
+                                task = toolTask,
+                                stats = state.mediaToolStats,
+                                isProcessing = state.isProcessingMediaTool,
+                                progress = state.mediaToolProgress,
+                                statusLabel = state.mediaToolLabel,
+                                onRunTool = { action, startMs, endMs ->
+                                    viewModel.runMediaTool(toolTask, action, startMs, endMs)
+                                },
+                                onDismiss = viewModel::closeMediaTools
                             )
                         }
                     }
                 }
             }
+        }
+    }
+
+    private fun shareTaskMedia(task: DownloadTaskUi) {
+        val uri = task.galleryUri ?: run {
+            Toast.makeText(this, "Файл ещё не сохранён", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val mimeType = if (task.quality == VideoQuality.AUDIO_M4A) "audio/mp4" else "video/mp4"
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, task.title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching {
+            startActivity(Intent.createChooser(shareIntent, "Отправить видео"))
+        }.onFailure {
+            Toast.makeText(this, "Не удалось открыть меню отправки", Toast.LENGTH_SHORT).show()
         }
     }
 

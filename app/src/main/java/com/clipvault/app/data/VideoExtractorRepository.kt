@@ -59,6 +59,10 @@ class VideoExtractorRepository(
             runCatching { fetchRutubeMetadata(link.videoId) }.getOrNull()?.let { return@withContext it }
         }
 
+        if (link.platform == VideoPlatform.TIKTOK) {
+            runCatching { fetchTikTokOEmbed(targetUrl) }.getOrNull()?.let { return@withContext it }
+        }
+
         val youtubeFallbackThumb = if (link.platform == VideoPlatform.YOUTUBE) {
             "https://i.ytimg.com/vi/${link.videoId}/hqdefault.jpg"
         } else null
@@ -101,6 +105,7 @@ class VideoExtractorRepository(
     suspend fun downloadAndSaveToGallery(
         link: DetectedVideoLink,
         quality: VideoQuality,
+        folderSubdir: String? = null,
         onProgress: (DownloadProgressUpdate) -> Unit
     ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
@@ -132,6 +137,7 @@ class VideoExtractorRepository(
             var lastErrorLine: String? = null
             val firstAttempt = runCatching {
                 val request = buildDownloadRequest(
+                    link = link,
                     targetUrl = targetUrl,
                     outputTemplate = outputTemplate,
                     quality = quality,
@@ -145,7 +151,6 @@ class VideoExtractorRepository(
             }
 
             if (firstAttempt.isFailure) {
-                // Очистка возможных недокачанных временных файлов перед повторной попыткой
                 cacheDir.listFiles()
                     ?.filter { it.name.startsWith(safePrefix) }
                     ?.forEach { it.delete() }
@@ -163,6 +168,7 @@ class VideoExtractorRepository(
 
                 val fallbackAttempt = runCatching {
                     val fallbackRequest = buildDownloadRequest(
+                        link = link,
                         targetUrl = targetUrl,
                         outputTemplate = outputTemplate,
                         quality = quality,
@@ -206,7 +212,8 @@ class VideoExtractorRepository(
             val savedUri = gallerySaver.saveToPublicGallery(
                 sourceFile = downloadedFile,
                 displayName = downloadedFile.name,
-                isAudio = isAudio
+                isAudio = isAudio,
+                folderSubdir = folderSubdir
             )
 
             downloadedFile.delete()
@@ -223,6 +230,7 @@ class VideoExtractorRepository(
     }
 
     private fun buildDownloadRequest(
+        link: DetectedVideoLink,
         targetUrl: String,
         outputTemplate: String,
         quality: VideoQuality,
@@ -247,15 +255,21 @@ class VideoExtractorRepository(
             addOption("--audio-quality", "0")
         } else {
             val h = quality.maxHeight ?: 1080
-            // Учитываем как горизонтальные (height <= h), так и вертикальные Reels/Shorts (width <= h) + общий fallback
-            val formatSpec = if (compatibilityFallback) {
-                "bestvideo+bestaudio/best"
-            } else {
-                "bestvideo[height<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
-                    "bestvideo[width<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
-                    "bestvideo[height<=$h]+bestaudio/" +
-                    "bestvideo[width<=$h]+bestaudio/" +
-                    "best[height<=$h]/best[width<=$h]/bestvideo+bestaudio/best"
+            val formatSpec = when {
+                compatibilityFallback -> "bestvideo+bestaudio/best"
+                link.platform == VideoPlatform.TIKTOK -> {
+                    // Предпочитаем чистый поток без водяного знака TikTok
+                    "best[format_id!*=-watermark][vcodec^=avc1][height<=$h]/" +
+                        "best[format_id!*=-watermark][height<=$h]/" +
+                        "bestvideo[height<=$h]+bestaudio/best[height<=$h]/best"
+                }
+                else -> {
+                    "bestvideo[height<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
+                        "bestvideo[width<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
+                        "bestvideo[height<=$h]+bestaudio/" +
+                        "bestvideo[width<=$h]+bestaudio/" +
+                        "best[height<=$h]/best[width<=$h]/bestvideo+bestaudio/best"
+                }
             }
             addOption("-f", formatSpec)
             addOption("--merge-output-format", "mp4")
@@ -289,7 +303,11 @@ class VideoExtractorRepository(
     }
 
     private fun resolveTargetUrl(link: DetectedVideoLink): String {
-        if (link.platform == VideoPlatform.INSTAGRAM && link.canonicalUrl.contains("/share/")) {
+        val shouldFollowShortLink =
+            (link.platform == VideoPlatform.INSTAGRAM && link.canonicalUrl.contains("/share/")) ||
+                (link.platform == VideoPlatform.TIKTOK && (link.canonicalUrl.contains("vm.tiktok.com") || link.canonicalUrl.contains("vt.tiktok.com") || link.canonicalUrl.contains("/t/")))
+
+        if (shouldFollowShortLink) {
             val resolved = runCatching {
                 val req = Request.Builder()
                     .url(link.canonicalUrl)
@@ -299,7 +317,7 @@ class VideoExtractorRepository(
                     resp.request.url.toString().substringBefore("?")
                 }
             }.getOrNull()
-            if (!resolved.isNullOrBlank() && resolved.contains("instagram.com/")) {
+            if (!resolved.isNullOrBlank()) {
                 return resolved
             }
         }
@@ -340,6 +358,29 @@ class VideoExtractorRepository(
                 description = desc,
                 durationSec = root["duration"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
                 thumbnailUrl = root["thumbnail_url"]?.jsonPrimitive?.content
+            )
+        }
+    }
+
+    private fun fetchTikTokOEmbed(canonicalUrl: String): VideoMetadata? {
+        val encoded = URLEncoder.encode(canonicalUrl, "UTF-8")
+        val req = Request.Builder()
+            .url("https://www.tiktok.com/oembed?url=$encoded")
+            .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile)")
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val body = resp.body?.string() ?: return null
+            val root = json.parseToJsonElement(body).jsonObject
+            val title = root["title"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: "TikTok Видео"
+            val author = root["author_name"]?.jsonPrimitive?.content ?: "TikTok"
+            val thumb = root["thumbnail_url"]?.jsonPrimitive?.content
+            return VideoMetadata(
+                title = title,
+                author = author,
+                description = "$title\nАвтор: @$author\nИсточник: $canonicalUrl",
+                durationSec = 0L,
+                thumbnailUrl = thumb
             )
         }
     }

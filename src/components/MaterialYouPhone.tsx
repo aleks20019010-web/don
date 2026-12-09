@@ -7,12 +7,16 @@ import {
   Download,
   Film,
   FolderOpen,
+  Music,
   Pause,
   Play,
+  Scissors,
+  Share2,
   SlidersHorizontal,
   Trash2,
   Volume2,
   VolumeX,
+  Wand2,
   X,
 } from 'lucide-react';
 import { LiquidWaveCanvas } from './LiquidWaveCanvas';
@@ -135,8 +139,10 @@ export interface QualityOption {
   estimatedSize: string;
 }
 
+export type PlatformId = 'youtube' | 'instagram' | 'rutube' | 'tiktok' | 'vk' | 'x';
+
 export interface InspectedVideo {
-  platform: 'youtube' | 'instagram' | 'rutube';
+  platform: PlatformId;
   videoId: string;
   canonicalUrl: string;
   title: string;
@@ -153,7 +159,7 @@ export interface DownloadTask {
   title: string;
   author: string;
   description: string;
-  platform: 'youtube' | 'instagram' | 'rutube';
+  platform: PlatformId;
   qualityLabel: string;
   sizeLabel: string;
   totalMb: number;
@@ -164,27 +170,46 @@ export interface DownloadTask {
   etaLabel: string;
   stageLabel: string;
   completed: boolean;
+  isAudio?: boolean;
   thumbnailUrl: string;
   savedAt: string;
   albumPath: string;
 }
 
-const DEFAULT_THUMBNAILS: Record<'youtube' | 'instagram' | 'rutube', string> = {
+const DEFAULT_THUMBNAILS: Record<PlatformId, string> = {
   youtube: '/src/assets/images/thumb_youtube_fjord_1796828264319.jpg',
   instagram: '/src/assets/images/thumb_instagram_tokyo_1796828265445.jpg',
   rutube: '/src/assets/images/thumb_rutube_studio_1796828264623.jpg',
+  tiktok: '/src/assets/images/thumb_instagram_tokyo_1796828265445.jpg',
+  vk: '/src/assets/images/thumb_rutube_studio_1796828264623.jpg',
+  x: '/src/assets/images/thumb_youtube_fjord_1796828264319.jpg',
 };
 
-const PLATFORM_LABELS: Record<'youtube' | 'instagram' | 'rutube', string> = {
+const PLATFORM_LABELS: Record<PlatformId, string> = {
   youtube: 'YouTube',
   instagram: 'Instagram',
   rutube: 'Rutube',
+  tiktok: 'TikTok',
+  vk: 'VK Видео',
+  x: 'X (Twitter)',
 };
 
-const PLATFORM_DOT_COLORS: Record<'youtube' | 'instagram' | 'rutube', string> = {
+const PLATFORM_FOLDERS: Record<PlatformId, string> = {
+  youtube: 'YouTube',
+  instagram: 'Instagram',
+  rutube: 'Rutube',
+  tiktok: 'TikTok',
+  vk: 'VK',
+  x: 'X',
+};
+
+const PLATFORM_DOT_COLORS: Record<PlatformId, string> = {
   youtube: '#FF2E63',
   instagram: '#FF4D88',
   rutube: '#00E5FF',
+  tiktok: '#00F2EA',
+  vk: '#4C8DFF',
+  x: '#E2E8F0',
 };
 
 function parseDurationToSeconds(duration: string): number {
@@ -289,8 +314,13 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
   const [activeTab, setActiveTab] = useState<'downloads' | 'gallery' | 'settings'>('downloads');
   const [urlInput, setUrlInput] = useState('');
   const [autoClipboard, setAutoClipboard] = useState(true);
+  const [organizeByPlatform, setOrganizeByPlatform] = useState(false);
   const [preferredQuality, setPreferredQuality] = useState('1080p');
   const [tasks, setTasks] = useState<DownloadTask[]>(INITIAL_GALLERY_TASKS);
+  const [toolTargetTask, setToolTargetTask] = useState<DownloadTask | null>(null);
+  const [toolAction, setToolAction] = useState<'compress' | 'trim' | 'audio'>('compress');
+  const [trimStartSec, setTrimStartSec] = useState(0);
+  const [trimEndSec, setTrimEndSec] = useState(30);
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetLoading, setSheetLoading] = useState(false);
@@ -378,7 +408,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         return;
       }
 
-      const platform = data.platform as 'youtube' | 'instagram' | 'rutube';
+      const platform = data.platform as PlatformId;
       const qualities = (data.qualities || []) as QualityOption[];
       const hasPreferred = qualities.some((q) => q.id === preferredQuality);
       setSelectedQualityId(hasPreferred ? preferredQuality : qualities[0]?.id || '1080p');
@@ -428,7 +458,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         return;
       }
       const match = clipText.match(
-        /(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be|instagram\.com|rutube\.ru)\/[^\s"<>]+/i
+        /(?:https?:\/\/)?(?:www\.|m\.|music\.|vm\.|vt\.|mobile\.)?(?:youtube\.com|youtu\.be|instagram\.com|rutube\.ru|tiktok\.com|vk\.com|vk\.ru|vkvideo\.ru|x\.com|twitter\.com)\/[^\s"<>]+/i
       );
       if (match) {
         const cleaned = match[0].replace(/[.,;!?)\]"']+$/, '');
@@ -438,11 +468,91 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         void inspectAndPrompt(normalized);
       } else {
         setUrlInput(clipText);
-        showPhoneToast('В буфере нет ссылки YouTube, Instagram или Rutube');
+        showPhoneToast('В буфере нет ссылки YouTube, Instagram, TikTok, VK, X или Rutube');
       }
     } catch {
       showPhoneToast('Браузер ограничил доступ к буферу — используйте кнопки слева');
     }
+  };
+
+  const handleShareTask = async (task: DownloadTask) => {
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: task.title,
+          text: `${task.title} (${task.albumPath})`,
+        });
+        return;
+      }
+    } catch {
+      // Fallback toast below
+    }
+    showPhoneToast(`Отправка «${task.title}» через системное меню Android`);
+  };
+
+  const openMediaTools = (task: DownloadTask) => {
+    setPlayerTask(null);
+    setToolTargetTask(task);
+    setToolAction('compress');
+    setTrimStartSec(0);
+    setTrimEndSec(Math.max(4, task.durationSeconds));
+  };
+
+  const handleApplyMediaTool = () => {
+    if (!toolTargetTask) return;
+    const subdir = organizeByPlatform ? `/${PLATFORM_FOLDERS[toolTargetTask.platform]}` : '';
+    const isAudio = toolAction === 'audio';
+    const rootFolder = isAudio ? `Music/ClipVault${subdir}` : `Movies/ClipVault${subdir}`;
+    const suffix =
+      toolAction === 'compress'
+        ? ' · Сжато'
+        : toolAction === 'trim'
+        ? ' · Обрезано'
+        : ' · Аудио M4A';
+    const newQualityLabel =
+      toolAction === 'compress'
+        ? '720p Компакт'
+        : toolAction === 'trim'
+        ? toolTargetTask.qualityLabel
+        : 'M4A Аудио';
+    const newMb =
+      toolAction === 'compress'
+        ? Math.max(6.4, Number((toolTargetTask.totalMb * 0.28).toFixed(1)))
+        : toolAction === 'audio'
+        ? Math.max(2.1, Number((toolTargetTask.totalMb * 0.09).toFixed(1)))
+        : Math.max(
+            4.2,
+            Number(
+              (
+                toolTargetTask.totalMb *
+                ((trimEndSec - trimStartSec) / Math.max(1, toolTargetTask.durationSeconds))
+              ).toFixed(1)
+            )
+          );
+    const newDurationSec =
+      toolAction === 'trim'
+        ? Math.max(2, trimEndSec - trimStartSec)
+        : toolTargetTask.durationSeconds;
+
+    const processedTask: DownloadTask = {
+      ...toolTargetTask,
+      id: `tool-${Date.now()}`,
+      videoKey: undefined,
+      title: `${toolTargetTask.title}${suffix}`,
+      qualityLabel: newQualityLabel,
+      totalMb: newMb,
+      sizeLabel: `${newMb.toFixed(1)} MB`,
+      durationSeconds: newDurationSec,
+      duration: formatSeconds(newDurationSec),
+      isAudio,
+      savedAt: 'Только что',
+      stageLabel: `Сохранено в ${rootFolder}`,
+      albumPath: `${rootFolder}/${toolTargetTask.platform}_${Date.now()}.${isAudio ? 'm4a' : 'mp4'}`,
+    };
+
+    setTasks((prev) => [processedTask, ...prev]);
+    setToolTargetTask(null);
+    showPhoneToast(`Готово: сохранено в ${rootFolder}`);
   };
 
   const handleStartDownload = () => {
@@ -451,6 +561,9 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
       inspectedVideo.qualities.find((q) => q.id === selectedQualityId) ||
       inspectedVideo.qualities[0];
 
+    const isAudio = chosenQuality.id === 'audio';
+    const subdir = organizeByPlatform ? `/${PLATFORM_FOLDERS[inspectedVideo.platform]}` : '';
+    const rootFolder = isAudio ? `Music/ClipVault${subdir}` : `Movies/ClipVault${subdir}`;
     const totalMb = parseMb(chosenQuality.estimatedSize);
     const taskId = `dl-${Date.now()}`;
     const newTask: DownloadTask = {
@@ -470,9 +583,10 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
       etaLabel: '~5с',
       stageLabel: 'Подготовка и загрузка потока',
       completed: false,
+      isAudio,
       thumbnailUrl: inspectedVideo.thumbnailUrl,
       savedAt: 'Только что',
-      albumPath: `Movies/ClipVault/${inspectedVideo.platform}_${inspectedVideo.videoId}.mp4`,
+      albumPath: `${rootFolder}/${inspectedVideo.platform}_${inspectedVideo.videoId}.${isAudio ? 'm4a' : 'mp4'}`,
     };
 
     setTasks((prev) => [newTask, ...prev]);
@@ -567,7 +681,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                   }}
                 />
                 <p className="text-xs pt-0.5" style={{ color: palette.onSurfaceVariant }}>
-                  YouTube · Instagram · Rutube — прямо в галерею
+                  YouTube · Instagram · TikTok · VK · X · Rutube
                 </p>
               </div>
 
@@ -780,6 +894,19 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                               </button>
                               <button
                                 type="button"
+                                onClick={() => void handleShareTask(task)}
+                                aria-label="Поделиться файлом"
+                                className="w-7 h-7 rounded-[9px] flex items-center justify-center shrink-0 transition-colors"
+                                style={{
+                                  backgroundColor: 'rgba(255, 255, 255, 0.10)',
+                                  color: '#F3F7FF',
+                                  border: '1px solid rgba(0, 229, 255, 0.40)',
+                                }}
+                              >
+                                <Share2 className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() =>
                                   void handleCopyDescription(task.description, `task-${task.id}`)
                                 }
@@ -819,7 +946,10 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                   }}
                 />
                 <p className="text-xs pt-0.5" style={{ color: palette.onSurfaceVariant }}>
-                  Movies/ClipVault · {completedTasks.length} видео в высоком качестве
+                  {organizeByPlatform
+                    ? 'Movies/ClipVault/<Площадка>'
+                    : 'Movies/ClipVault'}{' '}
+                  · {completedTasks.length} видео
                 </p>
               </div>
 
@@ -901,44 +1031,48 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                           </button>
                         </div>
 
-                        <div className="flex gap-2">
+                        <div className="flex gap-1.5">
                           <button
                             type="button"
                             onClick={() => openVideoPlayer(item)}
-                            className="flex-1 min-h-[38px] rounded-[12px] px-3 text-xs font-semibold flex items-center justify-center gap-1.5"
-                            style={{
-                              backgroundColor: 'rgba(0, 229, 255, 0.16)',
-                              color: '#00E5FF',
-                              border: '1px solid rgba(0, 229, 255, 0.50)',
-                            }}
-                          >
-                            <Play className="w-3.5 h-3.5 fill-current" />
-                            <span>Смотреть видео</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleCopyDescription(item.description, `gal-${item.id}`)
-                            }
-                            className="min-h-[38px] rounded-[12px] px-3 text-xs font-semibold flex items-center justify-center gap-1.5"
+                            className="flex-1 min-h-[38px] rounded-[12px] px-2.5 text-xs font-semibold flex items-center justify-center gap-1.5"
                             style={{
                               backgroundColor: 'rgba(0, 255, 157, 0.14)',
                               color: '#00FF9D',
                               border: '1px solid rgba(0, 255, 157, 0.48)',
                             }}
                           >
-                            {copiedDescKey === `gal-${item.id}` ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Готово</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Описание</span>
-                              </>
-                            )}
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                            <span>{item.isAudio ? 'Слушать' : 'Смотреть'}</span>
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleShareTask(item)}
+                            aria-label="Поделиться файлом"
+                            className="min-h-[38px] w-[38px] rounded-[12px] flex items-center justify-center shrink-0"
+                            style={{
+                              backgroundColor: 'rgba(0, 229, 255, 0.16)',
+                              color: '#00E5FF',
+                              border: '1px solid rgba(0, 229, 255, 0.48)',
+                            }}
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                          </button>
+                          {!item.isAudio && (
+                            <button
+                              type="button"
+                              onClick={() => openMediaTools(item)}
+                              aria-label="Сжать, обрезать или извлечь звук"
+                              className="min-h-[38px] w-[38px] rounded-[12px] flex items-center justify-center shrink-0"
+                              style={{
+                                backgroundColor: 'rgba(168, 85, 247, 0.18)',
+                                color: '#E9D5FF',
+                                border: '1px solid rgba(192, 132, 252, 0.55)',
+                              }}
+                            >
+                              <Wand2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -991,6 +1125,39 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                     className="w-5 h-5 rounded-full block"
                     style={{
                       backgroundColor: autoClipboard ? '#021C11' : palette.onSurfaceVariant,
+                    }}
+                  />
+                </button>
+              </div>
+
+              <div
+                className="rounded-[22px] p-4 flex items-center justify-between gap-3 backdrop-blur-xl"
+                style={{
+                  backgroundColor: palette.surface,
+                  border: `1px solid ${palette.outline}`,
+                }}
+              >
+                <div>
+                  <p className="text-sm font-medium">Папки по площадкам</p>
+                  <p className="text-xs mt-0.5" style={{ color: palette.onSurfaceVariant }}>
+                    Movies/ClipVault/TikTok, Instagram, YouTube
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOrganizeByPlatform((v) => !v)}
+                  className="w-12 h-7 rounded-full p-1 transition-colors shrink-0 flex items-center"
+                  style={{
+                    backgroundColor: organizeByPlatform ? palette.primary : '#18243E',
+                    justifyContent: organizeByPlatform ? 'flex-end' : 'flex-start',
+                  }}
+                >
+                  <span
+                    className="w-5 h-5 rounded-full block"
+                    style={{
+                      backgroundColor: organizeByPlatform
+                        ? palette.onPrimary
+                        : palette.onSurfaceVariant,
                     }}
                   />
                 </button>
@@ -1460,6 +1627,36 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
               </div>
 
               <div className="p-4 space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleShareTask(playerTask)}
+                    className="min-h-[44px] rounded-[14px] text-xs font-bold flex items-center justify-center gap-1.5"
+                    style={{
+                      backgroundColor: palette.primary,
+                      color: palette.onPrimary,
+                    }}
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Поделиться</span>
+                  </button>
+                  {!playerTask.isAudio && (
+                    <button
+                      type="button"
+                      onClick={() => openMediaTools(playerTask)}
+                      className="min-h-[44px] rounded-[14px] text-xs font-semibold flex items-center justify-center gap-1.5"
+                      style={{
+                        backgroundColor: 'rgba(168, 85, 247, 0.20)',
+                        color: '#E9D5FF',
+                        border: '1px solid rgba(192, 132, 252, 0.55)',
+                      }}
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      <span>Сжать / Обрезка</span>
+                    </button>
+                  )}
+                </div>
+
                 <div
                   className="rounded-[20px] p-4 space-y-3 backdrop-blur-xl"
                   style={{
@@ -1535,6 +1732,157 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                   <span>Удалить видео из галереи</span>
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Local Media3 / FFmpeg Tools Bottom Sheet */}
+        {toolTargetTask && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#03060E]/70 backdrop-blur-[4px]">
+            <div
+              className="rounded-t-[28px] px-4 pt-2.5 pb-5 space-y-3 border-t max-h-[86%] overflow-y-auto studio-scroll backdrop-blur-2xl"
+              style={{
+                backgroundColor: palette.surfaceHigh,
+                borderColor: 'rgba(192, 132, 252, 0.45)',
+              }}
+            >
+              <div
+                className="w-10 h-1 rounded-full mx-auto"
+                style={{
+                  background: `linear-gradient(90deg, #C084FC, ${palette.primary}, ${palette.secondary})`,
+                }}
+              />
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="font-display text-sm font-semibold">Локальная обработка</h3>
+                  <p className="text-[11px] truncate" style={{ color: palette.onSurfaceVariant }}>
+                    {toolTargetTask.title} · {toolTargetTask.sizeLabel}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setToolTargetTask(null)}
+                  className="min-h-[36px] min-w-[36px] rounded-full flex items-center justify-center hover:bg-white/5"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setToolAction('compress')}
+                  className="w-full rounded-[14px] p-3 text-left flex items-center gap-2.5"
+                  style={{
+                    backgroundColor:
+                      toolAction === 'compress' ? palette.primaryContainer : palette.surfaceLow,
+                    border:
+                      toolAction === 'compress'
+                        ? `1px solid ${palette.primary}`
+                        : '1px solid rgba(255,255,255,0.1)',
+                  }}
+                >
+                  <Wand2 className="w-4 h-4 shrink-0" style={{ color: palette.primary }} />
+                  <div>
+                    <p className="text-xs font-semibold">Сжать для отправки (720p MP4)</p>
+                    <p className="text-[10px]" style={{ color: palette.onSurfaceVariant }}>
+                      Уменьшает вес видео под Telegram и WhatsApp
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setToolAction('trim')}
+                  className="w-full rounded-[14px] p-3 text-left flex items-center gap-2.5"
+                  style={{
+                    backgroundColor:
+                      toolAction === 'trim' ? 'rgba(192,132,252,0.18)' : palette.surfaceLow,
+                    border:
+                      toolAction === 'trim'
+                        ? '1px solid rgba(192,132,252,0.75)'
+                        : '1px solid rgba(255,255,255,0.1)',
+                  }}
+                >
+                  <Scissors className="w-4 h-4 shrink-0 text-[#D8B4FE]" />
+                  <div>
+                    <p className="text-xs font-semibold">Обрезать по краям</p>
+                    <p className="text-[10px]" style={{ color: palette.onSurfaceVariant }}>
+                      Вырезать нужный фрагмент ролика
+                    </p>
+                  </div>
+                </button>
+
+                {toolAction === 'trim' && (
+                  <div
+                    className="rounded-[14px] p-3 space-y-2"
+                    style={{
+                      backgroundColor: palette.surfaceLow,
+                      border: '1px solid rgba(192,132,252,0.45)',
+                    }}
+                  >
+                    <p className="text-[11px] font-semibold text-[#E9D5FF] tabular-nums">
+                      Фрагмент: {formatSeconds(trimStartSec)} — {formatSeconds(trimEndSec)}
+                    </p>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(2, toolTargetTask.durationSeconds - 2)}
+                      value={trimStartSec}
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        setTrimStartSec(Math.min(next, trimEndSec - 2));
+                      }}
+                      className="w-full accent-[#C084FC]"
+                    />
+                    <input
+                      type="range"
+                      min={Math.min(toolTargetTask.durationSeconds, trimStartSec + 2)}
+                      max={Math.max(4, toolTargetTask.durationSeconds)}
+                      value={trimEndSec}
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        setTrimEndSec(Math.max(next, trimStartSec + 2));
+                      }}
+                      className="w-full accent-[#00E5FF]"
+                    />
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setToolAction('audio')}
+                  className="w-full rounded-[14px] p-3 text-left flex items-center gap-2.5"
+                  style={{
+                    backgroundColor:
+                      toolAction === 'audio' ? palette.secondaryContainer : palette.surfaceLow,
+                    border:
+                      toolAction === 'audio'
+                        ? `1px solid ${palette.secondary}`
+                        : '1px solid rgba(255,255,255,0.1)',
+                  }}
+                >
+                  <Music className="w-4 h-4 shrink-0" style={{ color: palette.secondary }} />
+                  <div>
+                    <p className="text-xs font-semibold">Вырезать только звук (M4A)</p>
+                    <p className="text-[10px]" style={{ color: palette.onSurfaceVariant }}>
+                      Сохранит аудиодорожку в Music/ClipVault
+                    </p>
+                  </div>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleApplyMediaTool}
+                className="w-full min-h-[46px] rounded-[14px] text-xs font-bold"
+                style={{
+                  backgroundColor: palette.primary,
+                  color: palette.onPrimary,
+                }}
+              >
+                Выполнить и сохранить копию
+              </button>
             </div>
           </div>
         )}
