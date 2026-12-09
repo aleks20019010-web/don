@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 
-export type MaterialSeedId = 'lavender' | 'ocean' | 'sage' | 'amber';
+export type MaterialSeedId = 'triad' | 'cyan' | 'emerald' | 'crimson';
 
 export interface MaterialPalette {
   id: MaterialSeedId;
@@ -23,6 +23,9 @@ export interface MaterialPalette {
   swatch: string;
   primary: string;
   onPrimary: string;
+  secondary: string;
+  onSecondary: string;
+  danger: string;
   primaryContainer: string;
   onPrimaryContainer: string;
   secondaryContainer: string;
@@ -37,77 +40,89 @@ export interface MaterialPalette {
 }
 
 export const MATERIAL_PALETTES: Record<MaterialSeedId, MaterialPalette> = {
-  lavender: {
-    id: 'lavender',
-    label: 'Лавандовая ночь',
-    swatch: '#D0BCFF',
-    primary: '#D0BCFF',
-    onPrimary: '#381E72',
-    primaryContainer: '#4F378B',
-    onPrimaryContainer: '#EADDFF',
-    secondaryContainer: '#4A4458',
-    onSecondaryContainer: '#E8DEF8',
-    background: '#111318',
-    surfaceLow: '#191C22',
-    surface: '#1E2129',
-    surfaceHigh: '#282C36',
-    onSurface: '#E6E1E5',
-    onSurfaceVariant: '#CAC4D0',
-    outline: '#363A45',
+  triad: {
+    id: 'triad',
+    label: 'Неон-триада',
+    swatch: '#00E5FF',
+    primary: '#00E5FF',
+    onPrimary: '#03141F',
+    secondary: '#00FF9D',
+    onSecondary: '#021C11',
+    danger: '#FF2E63',
+    primaryContainer: 'rgba(0, 229, 255, 0.16)',
+    onPrimaryContainer: '#9CF4FF',
+    secondaryContainer: 'rgba(0, 255, 157, 0.14)',
+    onSecondaryContainer: '#7BFFCA',
+    background: '#050813',
+    surfaceLow: 'rgba(11, 18, 36, 0.66)',
+    surface: 'rgba(15, 25, 48, 0.72)',
+    surfaceHigh: 'rgba(19, 32, 62, 0.88)',
+    onSurface: '#F3F7FF',
+    onSurfaceVariant: '#A7B7D6',
+    outline: 'rgba(0, 229, 255, 0.30)',
   },
-  ocean: {
-    id: 'ocean',
-    label: 'Глубокий океан',
-    swatch: '#9ECAFF',
-    primary: '#9ECAFF',
-    onPrimary: '#003258',
-    primaryContainer: '#00497D',
-    onPrimaryContainer: '#D1E4FF',
-    secondaryContainer: '#2D3C4E',
-    onSecondaryContainer: '#D6E4F7',
-    background: '#101418',
-    surfaceLow: '#181C22',
-    surface: '#1D2229',
-    surfaceHigh: '#272D36',
-    onSurface: '#E2E2E6',
-    onSurfaceVariant: '#C2C7CF',
-    outline: '#353C46',
+  cyan: {
+    id: 'cyan',
+    label: 'Голубой неон',
+    swatch: '#38BDF8',
+    primary: '#38BDF8',
+    onPrimary: '#03141F',
+    secondary: '#00FF9D',
+    onSecondary: '#021C11',
+    danger: '#FF2E63',
+    primaryContainer: 'rgba(56, 189, 248, 0.18)',
+    onPrimaryContainer: '#BAE6FD',
+    secondaryContainer: 'rgba(0, 255, 157, 0.14)',
+    onSecondaryContainer: '#7BFFCA',
+    background: '#050915',
+    surfaceLow: 'rgba(11, 20, 40, 0.66)',
+    surface: 'rgba(15, 28, 54, 0.72)',
+    surfaceHigh: 'rgba(20, 36, 68, 0.88)',
+    onSurface: '#F3F7FF',
+    onSurfaceVariant: '#A7B9D9',
+    outline: 'rgba(56, 189, 248, 0.32)',
   },
-  sage: {
-    id: 'sage',
-    label: 'Шалфей и мох',
-    swatch: '#A6D3B8',
-    primary: '#A6D3B8',
-    onPrimary: '#0F3824',
-    primaryContainer: '#254F39',
-    onPrimaryContainer: '#C2EFD4',
-    secondaryContainer: '#2B3D34',
-    onSecondaryContainer: '#D1E8D9',
-    background: '#101412',
-    surfaceLow: '#181D1A',
-    surface: '#1D2320',
-    surfaceHigh: '#262E2A',
-    onSurface: '#E1E3E0',
-    onSurfaceVariant: '#C0C9C2',
-    outline: '#343D38',
+  emerald: {
+    id: 'emerald',
+    label: 'Неон-изумруд',
+    swatch: '#00FF9D',
+    primary: '#00FF9D',
+    onPrimary: '#021C11',
+    secondary: '#00E5FF',
+    onSecondary: '#03141F',
+    danger: '#FF2E63',
+    primaryContainer: 'rgba(0, 255, 157, 0.16)',
+    onPrimaryContainer: '#B4FFE2',
+    secondaryContainer: 'rgba(0, 229, 255, 0.15)',
+    onSecondaryContainer: '#9CF4FF',
+    background: '#050C12',
+    surfaceLow: 'rgba(10, 23, 30, 0.66)',
+    surface: 'rgba(13, 30, 40, 0.72)',
+    surfaceHigh: 'rgba(17, 40, 52, 0.88)',
+    onSurface: '#F2FFF9',
+    onSurfaceVariant: '#A6C7BC',
+    outline: 'rgba(0, 255, 157, 0.30)',
   },
-  amber: {
-    id: 'amber',
-    label: 'Тёплый янтарь',
-    swatch: '#FFB870',
-    primary: '#FFB870',
-    onPrimary: '#4A2800',
-    primaryContainer: '#693C00',
-    onPrimaryContainer: '#FFDCBE',
-    secondaryContainer: '#443628',
-    onSecondaryContainer: '#F7DEC8',
-    background: '#151310',
-    surfaceLow: '#1E1B17',
-    surface: '#24201B',
-    surfaceHigh: '#2E2923',
-    onSurface: '#EAE1D9',
-    onSurfaceVariant: '#D1C4B8',
-    outline: '#3F3830',
+  crimson: {
+    id: 'crimson',
+    label: 'Красный импульс',
+    swatch: '#FF2E63',
+    primary: '#FF2E63',
+    onPrimary: '#FFFFFF',
+    secondary: '#00E5FF',
+    onSecondary: '#03141F',
+    danger: '#00FF9D',
+    primaryContainer: 'rgba(255, 46, 99, 0.20)',
+    onPrimaryContainer: '#FFD4DF',
+    secondaryContainer: 'rgba(0, 229, 255, 0.15)',
+    onSecondaryContainer: '#9CF4FF',
+    background: '#0B0612',
+    surfaceLow: 'rgba(24, 12, 30, 0.68)',
+    surface: 'rgba(32, 16, 40, 0.74)',
+    surfaceHigh: 'rgba(42, 20, 52, 0.88)',
+    onSurface: '#FFF5F8',
+    onSurfaceVariant: '#CEB2C2',
+    outline: 'rgba(255, 46, 99, 0.34)',
   },
 };
 
@@ -161,6 +176,12 @@ const PLATFORM_LABELS: Record<'youtube' | 'instagram' | 'rutube', string> = {
   youtube: 'YouTube',
   instagram: 'Instagram',
   rutube: 'Rutube',
+};
+
+const PLATFORM_DOT_COLORS: Record<'youtube' | 'instagram' | 'rutube', string> = {
+  youtube: '#FF2E63',
+  instagram: '#FF4D88',
+  rutube: '#00E5FF',
 };
 
 function parseDurationToSeconds(duration: string): number {
@@ -274,7 +295,6 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
   const [selectedQualityId, setSelectedQualityId] = useState('1080p');
   const [copiedDescKey, setCopiedDescKey] = useState<string | null>(null);
 
-  // In-app video player state
   const [playerTask, setPlayerTask] = useState<DownloadTask | null>(null);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
@@ -309,7 +329,6 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     }
   };
 
-  // Simulated real-time video player playback ticker inside phone modal
   useEffect(() => {
     if (!playerTask || !isPlaying) return;
     const timer = window.setInterval(() => {
@@ -394,7 +413,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
   const handleReadSystemClipboard = async () => {
     try {
       if (!navigator.clipboard || !navigator.clipboard.readText) {
-        showPhoneToast('Вставьте ссылку вручную или нажмите тест буфера справа');
+        showPhoneToast('Вставьте ссылку вручную или нажмите тест буфера слева');
         return;
       }
       const clipText = (await navigator.clipboard.readText()).trim();
@@ -402,15 +421,21 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         showPhoneToast('Буфер обмена пуст');
         return;
       }
-      if (/https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be|instagram\.com|rutube\.ru)/i.test(clipText)) {
-        lastHandledClipboardRef.current = clipText;
-        void inspectAndPrompt(clipText);
+      const match = clipText.match(
+        /(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be|instagram\.com|rutube\.ru)\/[^\s"<>]+/i
+      );
+      if (match) {
+        const cleaned = match[0].replace(/[.,;!?)\]"']+$/, '');
+        const normalized = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+        lastHandledClipboardRef.current = normalized;
+        setUrlInput(normalized);
+        void inspectAndPrompt(normalized);
       } else {
         setUrlInput(clipText);
         showPhoneToast('В буфере нет ссылки YouTube, Instagram или Rutube');
       }
     } catch {
-      showPhoneToast('Браузер ограничил доступ к буферу — используйте кнопки справа');
+      showPhoneToast('Браузер ограничил доступ к буферу — используйте кнопки слева');
     }
   };
 
@@ -494,37 +519,70 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
 
   return (
     <div
-      className="relative mx-auto w-full max-w-[388px] rounded-[44px] border-[6px] border-[#262932] shadow-2xl overflow-hidden select-none"
-      style={{ backgroundColor: palette.background, color: palette.onSurface }}
+      className="relative mx-auto w-full max-w-[388px] rounded-[44px] border-[5px] border-[#1A243B] overflow-hidden select-none"
+      style={{
+        backgroundColor: palette.background,
+        color: palette.onSurface,
+        boxShadow:
+          '0 0 0 1px rgba(0, 229, 255, 0.25), 0 28px 64px -16px rgba(0, 0, 0, 0.85), 0 0 48px -18px rgba(0, 229, 255, 0.28)',
+      }}
     >
+      {/* Ambient Neon Glass Light Orbs inside Phone Canvas */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div
+          className="absolute -top-14 -left-12 w-56 h-56 rounded-full blur-[54px] opacity-30"
+          style={{ backgroundColor: palette.primary }}
+        />
+        <div
+          className="absolute top-1/3 -right-14 w-52 h-52 rounded-full blur-[58px] opacity-24"
+          style={{ backgroundColor: palette.secondary }}
+        />
+        <div
+          className="absolute bottom-8 -left-10 w-52 h-52 rounded-full blur-[56px] opacity-24"
+          style={{ backgroundColor: palette.danger }}
+        />
+      </div>
+
       {/* Android Status Bar */}
-      <div className="flex items-center justify-between px-6 pt-3.5 pb-2 text-[11px] font-medium tabular-nums">
+      <div className="relative z-10 flex items-center justify-between px-6 pt-3.5 pb-2 text-[11px] font-medium tabular-nums">
         <span>14:30</span>
-        <div className="h-4 w-4 rounded-full bg-black border border-white/10" aria-hidden="true" />
+        <div className="h-4 w-4 rounded-full bg-black border border-white/15" aria-hidden="true" />
         <div className="flex items-center gap-1.5" style={{ color: palette.onSurfaceVariant }}>
           <span>5G</span>
-          <span>94%</span>
+          <span style={{ color: palette.secondary }}>94%</span>
         </div>
       </div>
 
       {/* Main Scrollable App Viewport */}
-      <div className="relative h-[640px] flex flex-col overflow-hidden">
+      <div className="relative z-10 h-[640px] flex flex-col overflow-hidden">
         <div className="flex-1 overflow-y-auto studio-scroll px-4 pb-6">
           {activeTab === 'downloads' && (
             <div className="space-y-4 pt-2">
-              <div>
-                <h2 className="font-display text-[22px] font-semibold tracking-tight leading-tight">
+              <div className="space-y-1.5">
+                <h2 className="font-display text-[23px] font-bold tracking-tight leading-tight">
                   ClipVault
                 </h2>
-                <p className="text-xs mt-1" style={{ color: palette.onSurfaceVariant }}>
+                <div
+                  className="h-[3px] w-20 rounded-full"
+                  style={{
+                    background: `linear-gradient(90deg, ${palette.primary}, ${palette.secondary}, ${palette.danger})`,
+                  }}
+                />
+                <p className="text-xs pt-0.5" style={{ color: palette.onSurfaceVariant }}>
                   YouTube · Instagram · Rutube — прямо в галерею
                 </p>
               </div>
 
-              {/* Input Card */}
+              {/* Neon Glass Input Card */}
               <div
-                className="rounded-[24px] p-3.5 space-y-3"
-                style={{ backgroundColor: palette.surface }}
+                className="rounded-[24px] p-3.5 space-y-3 backdrop-blur-xl"
+                style={{
+                  background:
+                    'linear-gradient(155deg, rgba(19, 32, 62, 0.72), rgba(9, 15, 32, 0.84))',
+                  border: `1px solid ${palette.outline}`,
+                  boxShadow:
+                    'inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 30px -14px rgba(0, 229, 255, 0.28)',
+                }}
               >
                 <div className="relative">
                   <input
@@ -535,9 +593,9 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                       if (e.key === 'Enter') void inspectAndPrompt(urlInput);
                     }}
                     placeholder="Вставьте ссылку на видео..."
-                    className="w-full rounded-[16px] px-3.5 py-2.5 text-sm outline-none transition-colors"
+                    className="w-full rounded-[16px] px-3.5 py-2.5 text-sm outline-none transition-colors placeholder:text-[#7E90B5]"
                     style={{
-                      backgroundColor: palette.surfaceLow,
+                      backgroundColor: 'rgba(6, 11, 24, 0.75)',
                       color: palette.onSurface,
                       border: `1px solid ${palette.outline}`,
                     }}
@@ -548,10 +606,11 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                   <button
                     type="button"
                     onClick={handleReadSystemClipboard}
-                    className="min-h-[44px] rounded-[14px] px-3 py-2 text-xs font-semibold flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98] whitespace-nowrap"
+                    className="min-h-[44px] rounded-[14px] px-3 py-2 text-xs font-semibold flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98] whitespace-nowrap backdrop-blur-md"
                     style={{
-                      backgroundColor: palette.secondaryContainer,
-                      color: palette.onSecondaryContainer,
+                      backgroundColor: 'rgba(0, 255, 157, 0.14)',
+                      color: '#00FF9D',
+                      border: '1px solid rgba(0, 255, 157, 0.55)',
                     }}
                   >
                     <Clipboard className="w-3.5 h-3.5 shrink-0" />
@@ -561,10 +620,11 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                     type="button"
                     onClick={() => void inspectAndPrompt(urlInput)}
                     disabled={!urlInput.trim()}
-                    className="min-h-[44px] rounded-[14px] px-3 py-2 text-xs font-semibold flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98] disabled:opacity-45 whitespace-nowrap"
+                    className="min-h-[44px] rounded-[14px] px-3 py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98] disabled:opacity-45 whitespace-nowrap"
                     style={{
                       backgroundColor: palette.primary,
                       color: palette.onPrimary,
+                      boxShadow: `0 6px 20px -6px ${palette.primary}`,
                     }}
                   >
                     <Download className="w-3.5 h-3.5 shrink-0" />
@@ -575,8 +635,11 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
 
               {/* Clipboard Status Strip */}
               <div
-                className="rounded-[18px] px-3.5 py-2.5 flex items-center justify-between text-xs"
-                style={{ backgroundColor: palette.surfaceLow }}
+                className="rounded-[18px] px-3.5 py-2.5 flex items-center justify-between text-xs backdrop-blur-lg"
+                style={{
+                  backgroundColor: palette.surfaceLow,
+                  border: '1px solid rgba(255, 255, 255, 0.10)',
+                }}
               >
                 <span style={{ color: palette.onSurfaceVariant }}>
                   Автоперехват буфера: {autoClipboard ? 'включён' : 'выключен'}
@@ -585,37 +648,49 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                   type="button"
                   onClick={() => setAutoClipboard((v) => !v)}
                   className="font-semibold px-2 py-1 rounded-lg"
-                  style={{ color: palette.primary }}
+                  style={{ color: autoClipboard ? '#00FF9D' : '#FF2E63' }}
                 >
                   {autoClipboard ? 'Выкл' : 'Вкл'}
                 </button>
               </div>
 
-              {/* Tasks Queue (3-column horizontal grid) */}
+              {/* Tasks Queue (3-column horizontal neon glass grid) */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-semibold" style={{ color: palette.onSurfaceVariant }}>
+                  <span className="text-xs font-semibold" style={{ color: palette.onSurface }}>
                     Активные и недавние загрузки
                   </span>
-                  <span className="text-xs tabular-nums" style={{ color: palette.onSurfaceVariant }}>
+                  <span
+                    className="text-xs font-semibold tabular-nums"
+                    style={{ color: palette.primary }}
+                  >
                     {tasks.length}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
                   {tasks.map((task) => {
+                    const tileBorder = task.completed
+                      ? 'rgba(0, 255, 157, 0.36)'
+                      : 'rgba(0, 229, 255, 0.62)';
+
                     return (
                       <div
                         key={task.id}
-                        className="rounded-[16px] overflow-hidden flex flex-col"
-                        style={{ backgroundColor: palette.surfaceLow }}
+                        className="rounded-[16px] overflow-hidden flex flex-col backdrop-blur-lg"
+                        style={{
+                          background:
+                            'linear-gradient(165deg, rgba(18, 30, 58, 0.74), rgba(8, 14, 28, 0.86))',
+                          border: `1px solid ${tileBorder}`,
+                          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.12)',
+                        }}
                       >
                         <button
                           type="button"
                           onClick={() => {
                             if (task.completed) openVideoPlayer(task);
                           }}
-                          className="relative w-full aspect-[4/3] overflow-hidden bg-black/40 block text-left"
+                          className="relative w-full aspect-[4/3] overflow-hidden bg-black/50 block text-left"
                         >
                           <img
                             src={task.thumbnailUrl}
@@ -623,22 +698,32 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#040814]/85 via-black/15 to-transparent" />
 
                           {!task.completed ? (
-                            <span className="absolute inset-0 bg-black/45 flex items-center justify-center text-xs font-bold text-white tabular-nums">
+                            <span
+                              className="absolute inset-0 bg-[#050A18]/60 flex items-center justify-center text-xs font-bold tabular-nums"
+                              style={{ color: palette.primary }}
+                            >
                               {task.progress}%
                             </span>
                           ) : (
                             <span className="absolute inset-0 flex items-center justify-center">
-                              <span className="w-7 h-7 rounded-full bg-black/55 flex items-center justify-center">
+                              <span
+                                className="w-7 h-7 rounded-full bg-[#081124]/75 backdrop-blur-md flex items-center justify-center"
+                                style={{ border: '1px solid rgba(255, 46, 99, 0.72)' }}
+                              >
                                 <Play className="w-3.5 h-3.5 text-white fill-white ml-0.5" />
                               </span>
                             </span>
                           )}
 
-                          <span className="absolute bottom-1 left-1.5 right-1.5 text-[9px] font-medium text-white/95 truncate">
-                            {PLATFORM_LABELS[task.platform]}
+                          <span className="absolute bottom-1 left-1.5 right-1.5 flex items-center gap-1 text-[9px] font-semibold text-white/95 truncate">
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: PLATFORM_DOT_COLORS[task.platform] }}
+                            />
+                            <span className="truncate">{PLATFORM_LABELS[task.platform]}</span>
                           </span>
                         </button>
 
@@ -649,20 +734,17 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
 
                           {!task.completed ? (
                             <div className="space-y-1">
-                              <div
-                                className="h-1.5 w-full rounded-full overflow-hidden"
-                                style={{ backgroundColor: palette.surfaceHigh }}
-                              >
+                              <div className="h-1.5 w-full rounded-full overflow-hidden bg-[#16233E]">
                                 <div
                                   className="h-full rounded-full transition-all duration-300"
                                   style={{
                                     width: `${task.progress}%`,
-                                    backgroundColor: palette.primary,
+                                    background: `linear-gradient(90deg, ${palette.primary}, #00FF9D)`,
                                   }}
                                 />
                               </div>
                               <p
-                                className="text-[9px] truncate tabular-nums"
+                                className="text-[9px] font-medium truncate tabular-nums"
                                 style={{ color: palette.primary }}
                               >
                                 {task.speedLabel}
@@ -676,8 +758,9 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                                 aria-label="Смотреть видео"
                                 className="h-7 flex-1 rounded-[9px] flex items-center justify-center transition-transform active:scale-[0.97]"
                                 style={{
-                                  backgroundColor: palette.primaryContainer,
-                                  color: palette.onPrimaryContainer,
+                                  backgroundColor: 'rgba(0, 229, 255, 0.16)',
+                                  color: '#00E5FF',
+                                  border: '1px solid rgba(0, 229, 255, 0.50)',
                                 }}
                               >
                                 <Play className="w-3.5 h-3.5 fill-current" />
@@ -690,13 +773,13 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                                 aria-label="Копировать описание"
                                 className="w-7 h-7 rounded-[9px] flex items-center justify-center shrink-0 transition-colors"
                                 style={{
-                                  backgroundColor: palette.surface,
-                                  color: palette.onSurface,
-                                  border: `1px solid ${palette.outline}`,
+                                  backgroundColor: 'rgba(0, 255, 157, 0.14)',
+                                  color: '#00FF9D',
+                                  border: '1px solid rgba(0, 255, 157, 0.48)',
                                 }}
                               >
                                 {copiedDescKey === `task-${task.id}` ? (
-                                  <Check className="w-3 h-3" style={{ color: palette.primary }} />
+                                  <Check className="w-3 h-3" />
                                 ) : (
                                   <Copy className="w-3 h-3" />
                                 )}
@@ -714,21 +797,28 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
 
           {activeTab === 'gallery' && (
             <div className="space-y-4 pt-2">
-              <div>
-                <h2 className="font-display text-[22px] font-semibold tracking-tight">
-                  Галерея
-                </h2>
-                <p className="text-xs mt-1" style={{ color: palette.onSurfaceVariant }}>
+              <div className="space-y-1.5">
+                <h2 className="font-display text-[22px] font-bold tracking-tight">Галерея</h2>
+                <div
+                  className="h-[3px] w-16 rounded-full"
+                  style={{
+                    background: `linear-gradient(90deg, ${palette.secondary}, ${palette.primary})`,
+                  }}
+                />
+                <p className="text-xs pt-0.5" style={{ color: palette.onSurfaceVariant }}>
                   Movies/ClipVault · {completedTasks.length} видео в высоком качестве
                 </p>
               </div>
 
               {completedTasks.length === 0 ? (
                 <div
-                  className="rounded-[22px] p-6 text-center space-y-2"
-                  style={{ backgroundColor: palette.surface }}
+                  className="rounded-[22px] p-6 text-center space-y-2 backdrop-blur-xl"
+                  style={{
+                    backgroundColor: palette.surface,
+                    border: `1px solid ${palette.outline}`,
+                  }}
                 >
-                  <Film className="w-7 h-7 mx-auto opacity-70" />
+                  <Film className="w-7 h-7 mx-auto opacity-80" style={{ color: palette.secondary }} />
                   <p className="text-sm font-medium">Галерея пока пуста</p>
                   <p className="text-xs" style={{ color: palette.onSurfaceVariant }}>
                     Скачанные ролики автоматически появятся здесь и в системной галерее Android.
@@ -739,8 +829,13 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                   {completedTasks.map((item) => (
                     <div
                       key={item.id}
-                      className="rounded-[22px] overflow-hidden"
-                      style={{ backgroundColor: palette.surface }}
+                      className="rounded-[22px] overflow-hidden backdrop-blur-xl"
+                      style={{
+                        background:
+                          'linear-gradient(155deg, rgba(16, 28, 54, 0.74), rgba(8, 14, 28, 0.86))',
+                        border: '1px solid rgba(0, 255, 157, 0.34)',
+                        boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.12)',
+                      }}
                     >
                       <button
                         type="button"
@@ -753,15 +848,15 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent flex items-end justify-between p-3">
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#040814]/85 via-black/15 to-transparent flex items-end justify-between p-3">
                           <span className="text-xs font-medium text-white tabular-nums">
                             {item.duration} · {item.qualityLabel}
                           </span>
                           <span
-                            className="w-9 h-9 rounded-full flex items-center justify-center transition-transform group-hover:scale-105"
+                            className="w-9 h-9 rounded-full flex items-center justify-center transition-transform group-hover:scale-105 bg-[#081124]/80 backdrop-blur-md"
                             style={{
-                              backgroundColor: palette.primaryContainer,
-                              color: palette.onPrimaryContainer,
+                              border: '1px solid rgba(255, 46, 99, 0.75)',
+                              color: '#FFFFFF',
                             }}
                           >
                             <Play className="w-4 h-4 fill-current ml-0.5" />
@@ -786,8 +881,8 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                             type="button"
                             onClick={() => handleDeleteGalleryItem(item.id)}
                             aria-label="Удалить из галереи"
-                            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center shrink-0 hover:bg-white/5"
-                            style={{ color: palette.onSurfaceVariant }}
+                            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center shrink-0 hover:bg-[#FF2E63]/15 transition-colors"
+                            style={{ color: '#FF2E63' }}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -799,8 +894,9 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                             onClick={() => openVideoPlayer(item)}
                             className="flex-1 min-h-[38px] rounded-[12px] px-3 text-xs font-semibold flex items-center justify-center gap-1.5"
                             style={{
-                              backgroundColor: palette.primaryContainer,
-                              color: palette.onPrimaryContainer,
+                              backgroundColor: 'rgba(0, 229, 255, 0.16)',
+                              color: '#00E5FF',
+                              border: '1px solid rgba(0, 229, 255, 0.50)',
                             }}
                           >
                             <Play className="w-3.5 h-3.5 fill-current" />
@@ -811,15 +907,16 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                             onClick={() =>
                               void handleCopyDescription(item.description, `gal-${item.id}`)
                             }
-                            className="min-h-[38px] rounded-[12px] px-3 text-xs font-medium flex items-center justify-center gap-1.5"
+                            className="min-h-[38px] rounded-[12px] px-3 text-xs font-semibold flex items-center justify-center gap-1.5"
                             style={{
-                              backgroundColor: palette.surfaceLow,
-                              color: palette.onSurface,
+                              backgroundColor: 'rgba(0, 255, 157, 0.14)',
+                              color: '#00FF9D',
+                              border: '1px solid rgba(0, 255, 157, 0.48)',
                             }}
                           >
                             {copiedDescKey === `gal-${item.id}` ? (
                               <>
-                                <Check className="w-3.5 h-3.5" style={{ color: palette.primary }} />
+                                <Check className="w-3.5 h-3.5" />
                                 <span>Готово</span>
                               </>
                             ) : (
@@ -840,19 +937,27 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
 
           {activeTab === 'settings' && (
             <div className="space-y-4 pt-2">
-              <div>
-                <h2 className="font-display text-[22px] font-semibold tracking-tight">
-                  Настройки
+              <div className="space-y-1.5">
+                <h2 className="font-display text-[22px] font-bold tracking-tight">
+                  Настройки и неон
                 </h2>
-                <p className="text-xs mt-1" style={{ color: palette.onSurfaceVariant }}>
-                  Динамическая палитра Material You и параметры сохранения
+                <div
+                  className="h-[3px] w-16 rounded-full"
+                  style={{
+                    background: `linear-gradient(90deg, ${palette.danger}, ${palette.primary})`,
+                  }}
+                />
+                <p className="text-xs pt-0.5" style={{ color: palette.onSurfaceVariant }}>
+                  Стекломорфизм и неоновые акценты интерфейса
                 </p>
               </div>
 
-              {/* Auto clipboard toggle */}
               <div
-                className="rounded-[22px] p-4 flex items-center justify-between gap-3"
-                style={{ backgroundColor: palette.surface }}
+                className="rounded-[22px] p-4 flex items-center justify-between gap-3 backdrop-blur-xl"
+                style={{
+                  backgroundColor: palette.surface,
+                  border: '1px solid rgba(0, 255, 157, 0.35)',
+                }}
               >
                 <div>
                   <p className="text-sm font-medium">Буфер обмена при входе</p>
@@ -865,25 +970,25 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                   onClick={() => setAutoClipboard((v) => !v)}
                   className="w-12 h-7 rounded-full p-1 transition-colors shrink-0 flex items-center"
                   style={{
-                    backgroundColor: autoClipboard ? palette.primary : palette.surfaceHigh,
+                    backgroundColor: autoClipboard ? '#00FF9D' : '#18243E',
                     justifyContent: autoClipboard ? 'flex-end' : 'flex-start',
                   }}
                 >
                   <span
                     className="w-5 h-5 rounded-full block"
                     style={{
-                      backgroundColor: autoClipboard
-                        ? palette.onPrimary
-                        : palette.onSurfaceVariant,
+                      backgroundColor: autoClipboard ? '#021C11' : palette.onSurfaceVariant,
                     }}
                   />
                 </button>
               </div>
 
-              {/* Preferred quality */}
               <div
-                className="rounded-[22px] p-4 space-y-2.5"
-                style={{ backgroundColor: palette.surface }}
+                className="rounded-[22px] p-4 space-y-2.5 backdrop-blur-xl"
+                style={{
+                  backgroundColor: palette.surface,
+                  border: `1px solid ${palette.outline}`,
+                }}
               >
                 <p className="text-sm font-medium">Качество по умолчанию</p>
                 <div className="grid grid-cols-2 gap-2">
@@ -902,7 +1007,10 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                         className="min-h-[42px] rounded-[14px] px-3 text-xs font-semibold transition-colors"
                         style={{
                           backgroundColor: active ? palette.primaryContainer : palette.surfaceLow,
-                          color: active ? palette.onPrimaryContainer : palette.onSurface,
+                          color: active ? palette.primary : palette.onSurface,
+                          border: active
+                            ? `1px solid ${palette.primary}`
+                            : '1px solid rgba(255, 255, 255, 0.10)',
                         }}
                       >
                         {q.label}
@@ -912,12 +1020,14 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                 </div>
               </div>
 
-              {/* Material You Theme Seed Picker */}
               <div
-                className="rounded-[22px] p-4 space-y-2.5"
-                style={{ backgroundColor: palette.surface }}
+                className="rounded-[22px] p-4 space-y-2.5 backdrop-blur-xl"
+                style={{
+                  backgroundColor: palette.surface,
+                  border: `1px solid ${palette.outline}`,
+                }}
               >
-                <p className="text-sm font-medium">Тональная схема Material You</p>
+                <p className="text-sm font-medium">Неоновая палитра</p>
                 <div className="space-y-2">
                   {(Object.values(MATERIAL_PALETTES) as MaterialPalette[]).map((item) => {
                     const active = item.id === seed;
@@ -928,14 +1038,19 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                         onClick={() => onSeedChange(item.id)}
                         className="w-full min-h-[44px] rounded-[14px] px-3.5 flex items-center justify-between text-xs font-medium transition-colors"
                         style={{
-                          backgroundColor: active ? palette.primaryContainer : palette.surfaceLow,
-                          color: active ? palette.onPrimaryContainer : palette.onSurface,
+                          backgroundColor: active ? item.primaryContainer : palette.surfaceLow,
+                          color: active ? item.swatch : palette.onSurface,
+                          border: active
+                            ? `1px solid ${item.swatch}`
+                            : '1px solid rgba(255, 255, 255, 0.10)',
                         }}
                       >
                         <span className="flex items-center gap-2.5">
                           <span
                             className="w-4 h-4 rounded-full inline-block shrink-0"
-                            style={{ backgroundColor: item.swatch }}
+                            style={{
+                              background: `linear-gradient(135deg, ${item.primary}, ${item.secondary}, ${item.danger})`,
+                            }}
                           />
                           {item.label}
                         </span>
@@ -953,11 +1068,11 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         {toastMessage && (
           <div className="absolute bottom-3 left-3 right-3 z-50 pointer-events-none">
             <div
-              className="rounded-[14px] px-3.5 py-2.5 text-xs font-medium shadow-lg"
+              className="rounded-[14px] px-3.5 py-2.5 text-xs font-medium shadow-lg backdrop-blur-xl"
               style={{
                 backgroundColor: palette.surfaceHigh,
                 color: palette.onSurface,
-                border: `1px solid ${palette.outline}`,
+                border: `1px solid ${palette.primary}`,
               }}
             >
               {toastMessage}
@@ -965,16 +1080,22 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
           </div>
         )}
 
-        {/* Material 3 Auto-Detected Clipboard ModalBottomSheet */}
+        {/* Frosted Glass Clipboard ModalBottomSheet */}
         {sheetOpen && (
-          <div className="absolute inset-0 z-40 flex flex-col justify-end bg-black/60 backdrop-blur-[2px]">
+          <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#03060E]/70 backdrop-blur-[4px]">
             <div
-              className="rounded-t-[28px] px-4 pt-2.5 pb-5 space-y-3.5 shadow-2xl max-h-[92%] overflow-y-auto studio-scroll"
-              style={{ backgroundColor: palette.surfaceHigh }}
+              className="rounded-t-[28px] px-4 pt-2.5 pb-5 space-y-3.5 shadow-2xl max-h-[92%] overflow-y-auto studio-scroll backdrop-blur-2xl"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(16, 27, 54, 0.94) 0%, rgba(8, 13, 28, 0.98) 100%)',
+                borderTop: `1px solid ${palette.primary}`,
+              }}
             >
               <div
-                className="w-9 h-1 rounded-full mx-auto opacity-50"
-                style={{ backgroundColor: palette.onSurfaceVariant }}
+                className="w-10 h-1 rounded-full mx-auto"
+                style={{
+                  background: `linear-gradient(90deg, ${palette.primary}, ${palette.secondary}, ${palette.danger})`,
+                }}
               />
 
               <div className="flex items-center justify-between">
@@ -994,7 +1115,11 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
               {sheetLoading && (
                 <div
                   className="rounded-[18px] p-4 text-xs"
-                  style={{ backgroundColor: palette.surface, color: palette.onSurfaceVariant }}
+                  style={{
+                    backgroundColor: palette.surfaceLow,
+                    color: palette.onSurfaceVariant,
+                    border: `1px solid ${palette.outline}`,
+                  }}
                 >
                   Определение площадки и доступных форматов MP4...
                 </div>
@@ -1003,7 +1128,11 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
               {sheetError && !sheetLoading && (
                 <div
                   className="rounded-[18px] p-4 text-xs space-y-2"
-                  style={{ backgroundColor: '#3B2324', color: '#F2B8B5' }}
+                  style={{
+                    backgroundColor: 'rgba(255, 46, 99, 0.16)',
+                    color: '#FFD4DF',
+                    border: '1px solid rgba(255, 46, 99, 0.55)',
+                  }}
                 >
                   <p className="font-medium">{sheetError}</p>
                 </div>
@@ -1013,7 +1142,10 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                 <>
                   <div
                     className="rounded-[18px] p-3 flex gap-3 items-center"
-                    style={{ backgroundColor: palette.surface }}
+                    style={{
+                      backgroundColor: palette.surfaceLow,
+                      border: `1px solid ${palette.outline}`,
+                    }}
                   >
                     <img
                       src={inspectedVideo.thumbnailUrl}
@@ -1035,10 +1167,12 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                     </div>
                   </div>
 
-                  {/* Description preview + copy right in prompt sheet */}
                   <div
                     className="rounded-[16px] p-3 space-y-2"
-                    style={{ backgroundColor: palette.surface }}
+                    style={{
+                      backgroundColor: palette.surfaceLow,
+                      border: '1px solid rgba(0, 255, 157, 0.30)',
+                    }}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span
@@ -1053,7 +1187,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                           void handleCopyDescription(inspectedVideo.description, 'sheet-desc')
                         }
                         className="text-[11px] font-semibold flex items-center gap-1 px-2 py-1 rounded-lg"
-                        style={{ color: palette.primary }}
+                        style={{ color: '#00FF9D' }}
                       >
                         {copiedDescKey === 'sheet-desc' ? (
                           <>
@@ -1094,8 +1228,11 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                           style={{
                             backgroundColor: active
                               ? palette.primaryContainer
-                              : palette.surface,
-                            color: active ? palette.onPrimaryContainer : palette.onSurface,
+                              : palette.surfaceLow,
+                            color: active ? palette.primary : palette.onSurface,
+                            border: active
+                              ? `1px solid ${palette.primary}`
+                              : '1px solid rgba(255, 255, 255, 0.10)',
                           }}
                         >
                           <div>
@@ -1113,10 +1250,11 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                   <button
                     type="button"
                     onClick={handleStartDownload}
-                    className="w-full min-h-[48px] rounded-[16px] text-sm font-semibold flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
+                    className="w-full min-h-[48px] rounded-[16px] text-sm font-bold flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
                     style={{
                       backgroundColor: palette.primary,
                       color: palette.onPrimary,
+                      boxShadow: `0 8px 24px -6px ${palette.primary}`,
                     }}
                   >
                     <Download className="w-4 h-4" />
@@ -1131,14 +1269,16 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         {/* In-App Video Player & Copy Description Modal */}
         {playerTask && (
           <div
-            className="absolute inset-0 z-40 flex flex-col"
-            style={{ backgroundColor: palette.background }}
+            className="absolute inset-0 z-40 flex flex-col backdrop-blur-2xl"
+            style={{ backgroundColor: 'rgba(6, 10, 22, 0.96)' }}
           >
-            {/* Player Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: palette.outline }}>
+            <div
+              className="flex items-center justify-between px-4 py-3 border-b"
+              style={{ borderColor: palette.outline }}
+            >
               <div className="min-w-0">
                 <p className="text-xs font-semibold truncate">{playerTask.title}</p>
-                <p className="text-[11px] truncate" style={{ color: palette.onSurfaceVariant }}>
+                <p className="text-[11px] truncate" style={{ color: palette.primary }}>
                   {PLATFORM_LABELS[playerTask.platform]} · {playerTask.qualityLabel}
                 </p>
               </div>
@@ -1153,7 +1293,6 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
             </div>
 
             <div className="flex-1 overflow-y-auto studio-scroll">
-              {/* Interactive Video Viewport */}
               <div className="relative aspect-video bg-black overflow-hidden">
                 <img
                   src={playerTask.thumbnailUrl}
@@ -1218,11 +1357,13 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                 </div>
               </div>
 
-              {/* Description & Copy Actions */}
               <div className="p-4 space-y-3">
                 <div
-                  className="rounded-[20px] p-4 space-y-3"
-                  style={{ backgroundColor: palette.surface }}
+                  className="rounded-[20px] p-4 space-y-3 backdrop-blur-xl"
+                  style={{
+                    backgroundColor: palette.surface,
+                    border: '1px solid rgba(0, 255, 157, 0.34)',
+                  }}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs font-semibold">Описание видео</p>
@@ -1243,10 +1384,10 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                     onClick={() =>
                       void handleCopyDescription(playerTask.description, `player-${playerTask.id}`)
                     }
-                    className="w-full min-h-[44px] rounded-[14px] text-xs font-semibold flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
+                    className="w-full min-h-[44px] rounded-[14px] text-xs font-bold flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
                     style={{
-                      backgroundColor: palette.primaryContainer,
-                      color: palette.onPrimaryContainer,
+                      backgroundColor: '#00FF9D',
+                      color: '#021C11',
                     }}
                   >
                     {copiedDescKey === `player-${playerTask.id}` ? (
@@ -1265,7 +1406,10 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
 
                 <div
                   className="rounded-[18px] px-4 py-3 space-y-1"
-                  style={{ backgroundColor: palette.surfaceLow }}
+                  style={{
+                    backgroundColor: palette.surfaceLow,
+                    border: `1px solid ${palette.outline}`,
+                  }}
                 >
                   <p className="text-[11px]" style={{ color: palette.onSurfaceVariant }}>
                     Файл в галерее ({playerTask.sizeLabel})
@@ -1280,19 +1424,19 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         )}
       </div>
 
-      {/* Material 3 NavigationBar */}
+      {/* Neon Glass Bottom NavigationBar */}
       <nav
         aria-label="Навигация приложения"
-        className="grid grid-cols-3 border-t px-2 pt-2 pb-4"
+        className="relative z-10 grid grid-cols-3 px-2 pt-2 pb-4 backdrop-blur-xl"
         style={{
-          backgroundColor: palette.surfaceLow,
-          borderColor: palette.outline,
+          backgroundColor: 'rgba(8, 14, 28, 0.88)',
+          borderTop: '1px solid rgba(0, 229, 255, 0.25)',
         }}
       >
         {[
-          { id: 'downloads' as const, label: 'Загрузки', icon: Download },
-          { id: 'gallery' as const, label: 'Галерея', icon: FolderOpen },
-          { id: 'settings' as const, label: 'Тема', icon: SlidersHorizontal },
+          { id: 'downloads' as const, label: 'Загрузки', icon: Download, color: '#00E5FF' },
+          { id: 'gallery' as const, label: 'Галерея', icon: FolderOpen, color: '#00FF9D' },
+          { id: 'settings' as const, label: 'Тема', icon: SlidersHorizontal, color: '#FF2E63' },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -1309,8 +1453,9 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
               <span
                 className="px-4 py-1 rounded-full transition-colors"
                 style={{
-                  backgroundColor: active ? palette.secondaryContainer : 'transparent',
-                  color: active ? palette.onSecondaryContainer : palette.onSurfaceVariant,
+                  backgroundColor: active ? `${tab.color}24` : 'transparent',
+                  color: active ? tab.color : palette.onSurfaceVariant,
+                  border: active ? `1px solid ${tab.color}55` : '1px solid transparent',
                 }}
               >
                 <Icon className="w-4 h-4" />
@@ -1318,7 +1463,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
               <span
                 className="text-[11px] font-medium whitespace-nowrap"
                 style={{
-                  color: active ? palette.onSurface : palette.onSurfaceVariant,
+                  color: active ? tab.color : palette.onSurfaceVariant,
                 }}
               >
                 {tab.label}

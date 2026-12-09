@@ -690,80 +690,165 @@ class ClipVaultApp : Application() {
     content: `package com.clipvault.app.ui.theme
 
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class ThemeSeed(val label: String, val accent: Color) {
-    DYNAMIC("Системная (Material You)", Color(0xFFD0BCFF)),
-    LAVENDER("Лавандовая ночь", Color(0xFFD0BCFF)),
-    OCEAN("Глубокий океан", Color(0xFF9ECAFF)),
-    SAGE("Шалфей и мох", Color(0xFFA6D3B8)),
-    AMBER("Тёплый янтарь", Color(0xFFFFB870))
+object NeonTokens {
+    val DeepSpace = Color(0xFF050813)
+    val GlassBase = Color(0xBD0D162C)
+    val GlassElevated = Color(0xD9111C38)
+    val GlassField = Color(0x99070D1D)
+    val GlassSheet = Color(0xF2091124)
+
+    val Cyan = Color(0xFF00E5FF)
+    val SkyBlue = Color(0xFF38BDF8)
+    val Green = Color(0xFF00FF9D)
+    val Red = Color(0xFFFF2E63)
+
+    val TextPrimary = Color(0xFFF3F7FF)
+    val TextSecondary = Color(0xFFA7B7D6)
+    val SpecularTop = Color(0x28FFFFFF)
 }
 
-private val LavenderDarkScheme = darkColorScheme(
-    primary = Color(0xFFD0BCFF),
-    onPrimary = Color(0xFF381E72),
-    primaryContainer = Color(0xFF4F378B),
-    onPrimaryContainer = Color(0xFFEADDFF),
-    secondary = Color(0xFFCCC2DC),
-    onSecondary = Color(0xFF332D41),
-    secondaryContainer = Color(0xFF4A4458),
-    onSecondaryContainer = Color(0xFFE8DEF8),
-    tertiary = Color(0xFFEFB8C8),
-    background = Color(0xFF111318),
-    onBackground = Color(0xFFE6E1E5),
-    surface = Color(0xFF111318),
-    onSurface = Color(0xFFE6E1E5),
-    surfaceContainerLow = Color(0xFF191C22),
-    surfaceContainer = Color(0xFF1E2129),
-    surfaceContainerHigh = Color(0xFF282C36),
-    surfaceVariant = Color(0xFF49454F),
-    onSurfaceVariant = Color(0xFFCAC4D0),
-    outline = Color(0xFF938F99),
-    outlineVariant = Color(0xFF333640),
-    error = Color(0xFFF2B8B5)
+@Immutable
+data class NeonGlassPalette(
+    val primaryAccent: Color = NeonTokens.Cyan,
+    val secondaryAccent: Color = NeonTokens.Green,
+    val dangerAccent: Color = NeonTokens.Red,
+    val glassSurface: Color = NeonTokens.GlassBase,
+    val glassElevated: Color = NeonTokens.GlassElevated,
+    val borderBrush: Brush = Brush.linearGradient(
+        colors = listOf(
+            NeonTokens.Cyan.copy(alpha = 0.55f),
+            NeonTokens.Green.copy(alpha = 0.35f),
+            NeonTokens.Red.copy(alpha = 0.45f)
+        )
+    )
 )
 
-private val OceanDarkScheme = LavenderDarkScheme.copy(
-    primary = Color(0xFF9ECAFF),
-    onPrimary = Color(0xFF003258),
-    primaryContainer = Color(0xFF00497D),
-    onPrimaryContainer = Color(0xFFD1E4FF),
-    secondaryContainer = Color(0xFF2C3B4D)
+val LocalNeonPalette = staticCompositionLocalOf { NeonGlassPalette() }
+
+enum class ThemeSeed(val label: String, val accent: Color, val secondary: Color, val tertiary: Color) {
+    NEON_TRIAD(
+        label = "Неон-триада (Голубой · Зелёный · Красный)",
+        accent = Color(0xFF00E5FF),
+        secondary = Color(0xFF00FF9D),
+        tertiary = Color(0xFFFF2E63)
+    ),
+    NEON_CYAN(
+        label = "Голубой неон (Стекло)",
+        accent = Color(0xFF38BDF8),
+        secondary = Color(0xFF00FF9D),
+        tertiary = Color(0xFFFF2E63)
+    ),
+    NEON_GREEN(
+        label = "Неоновый изумруд",
+        accent = Color(0xFF00FF9D),
+        secondary = Color(0xFF00E5FF),
+        tertiary = Color(0xFFFF2E63)
+    ),
+    NEON_RED(
+        label = "Красный импульс",
+        accent = Color(0xFFFF2E63),
+        secondary = Color(0xFF00E5FF),
+        tertiary = Color(0xFF00FF9D)
+    ),
+    DYNAMIC(
+        label = "Системная (Material You)",
+        accent = Color(0xFF7DD3FC),
+        secondary = Color(0xFF00FF9D),
+        tertiary = Color(0xFFFF2E63)
+    )
+}
+
+private val NeonTriadScheme = darkColorScheme(
+    primary = NeonTokens.Cyan,
+    onPrimary = Color(0xFF03141F),
+    primaryContainer = Color(0xFF0B354D),
+    onPrimaryContainer = Color(0xFFD5F9FF),
+    secondary = NeonTokens.Green,
+    onSecondary = Color(0xFF021C11),
+    secondaryContainer = Color(0xFF0B3B2B),
+    onSecondaryContainer = Color(0xFFC8FFE8),
+    tertiary = NeonTokens.Red,
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFF471225),
+    onTertiaryContainer = Color(0xFFFFD6E0),
+    background = NeonTokens.DeepSpace,
+    onBackground = NeonTokens.TextPrimary,
+    surface = Color(0xFF0B1224),
+    onSurface = NeonTokens.TextPrimary,
+    surfaceContainerLow = Color(0xB30D162C),
+    surfaceContainer = Color(0xCC111D38),
+    surfaceContainerHigh = Color(0xEA152242),
+    surfaceVariant = Color(0xFF1D2B4A),
+    onSurfaceVariant = NeonTokens.TextSecondary,
+    outline = Color(0xFF34517A),
+    outlineVariant = Color(0x4000E5FF),
+    error = NeonTokens.Red,
+    onError = Color.White
 )
 
-private val SageDarkScheme = LavenderDarkScheme.copy(
-    primary = Color(0xFFA6D3B8),
-    onPrimary = Color(0xFF0F3824),
-    primaryContainer = Color(0xFF254F39),
-    onPrimaryContainer = Color(0xFFC2EFD4),
-    secondaryContainer = Color(0xFF2B3D34)
+private val NeonCyanScheme = NeonTriadScheme.copy(
+    primary = NeonTokens.SkyBlue,
+    primaryContainer = Color(0xFF0E3252),
+    onPrimaryContainer = Color(0xFFE0F2FE)
 )
 
-private val AmberDarkScheme = LavenderDarkScheme.copy(
-    primary = Color(0xFFFFB870),
-    onPrimary = Color(0xFF4A2800),
-    primaryContainer = Color(0xFF693C00),
-    onPrimaryContainer = Color(0xFFFFDCBE),
-    secondaryContainer = Color(0xFF443628)
+private val NeonGreenScheme = NeonTriadScheme.copy(
+    primary = NeonTokens.Green,
+    onPrimary = Color(0xFF031A10),
+    primaryContainer = Color(0xFF0B3E2B),
+    onPrimaryContainer = Color(0xFFD2FFEC),
+    secondary = NeonTokens.Cyan,
+    secondaryContainer = Color(0xFF0B354D),
+    onSecondaryContainer = Color(0xFFD5F9FF)
+)
+
+private val NeonRedScheme = NeonTriadScheme.copy(
+    primary = NeonTokens.Red,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF4F1228),
+    onPrimaryContainer = Color(0xFFFFD9E2),
+    secondary = NeonTokens.Cyan,
+    secondaryContainer = Color(0xFF0B354D),
+    onSecondaryContainer = Color(0xFFD5F9FF)
 )
 
 private val ClipVaultTypography = Typography(
     headlineMedium = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.3).sp
+        fontWeight = FontWeight.Bold,
+        fontSize = 27.sp,
+        lineHeight = 33.sp,
+        letterSpacing = (-0.4).sp
     ),
     titleLarge = TextStyle(
         fontWeight = FontWeight.SemiBold,
@@ -771,7 +856,7 @@ private val ClipVaultTypography = Typography(
         lineHeight = 26.sp
     ),
     titleMedium = TextStyle(
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp
     ),
@@ -789,25 +874,154 @@ private val ClipVaultTypography = Typography(
 
 @Composable
 fun ClipVaultTheme(
-    seed: ThemeSeed = ThemeSeed.DYNAMIC,
+    seed: ThemeSeed = ThemeSeed.NEON_TRIAD,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val colorScheme: ColorScheme = when {
         seed == ThemeSeed.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            dynamicDarkColorScheme(context)
+            dynamicDarkColorScheme(context).copy(
+                background = NeonTokens.DeepSpace,
+                surface = Color(0xFF0B1224),
+                surfaceContainerLow = Color(0xB30D162C),
+                surfaceContainer = Color(0xCC111D38),
+                surfaceContainerHigh = Color(0xEA152242)
+            )
         }
-        seed == ThemeSeed.OCEAN -> OceanDarkScheme
-        seed == ThemeSeed.SAGE -> SageDarkScheme
-        seed == ThemeSeed.AMBER -> AmberDarkScheme
-        else -> LavenderDarkScheme
+        seed == ThemeSeed.NEON_CYAN -> NeonCyanScheme
+        seed == ThemeSeed.NEON_GREEN -> NeonGreenScheme
+        seed == ThemeSeed.NEON_RED -> NeonRedScheme
+        else -> NeonTriadScheme
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = ClipVaultTypography,
-        content = content
+    val neonPalette = NeonGlassPalette(
+        primaryAccent = seed.accent,
+        secondaryAccent = seed.secondary,
+        dangerAccent = seed.tertiary,
+        borderBrush = Brush.linearGradient(
+            colors = listOf(
+                seed.accent.copy(alpha = 0.52f),
+                seed.secondary.copy(alpha = 0.34f),
+                seed.tertiary.copy(alpha = 0.44f)
+            )
+        )
     )
+
+    CompositionLocalProvider(LocalNeonPalette provides neonPalette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = ClipVaultTypography,
+            content = content
+        )
+    }
+}
+
+@Composable
+fun NeonGlassBackdrop(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val palette = LocalNeonPalette.current
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(NeonTokens.DeepSpace)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+
+            // Top-left bright cyan/blue neon aura
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.primaryAccent.copy(alpha = 0.26f),
+                        palette.primaryAccent.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.12f, h * 0.10f),
+                    radius = w * 0.85f
+                ),
+                radius = w * 0.85f,
+                center = Offset(w * 0.12f, h * 0.10f)
+            )
+
+            // Center-right neon green aura
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.secondaryAccent.copy(alpha = 0.20f),
+                        palette.secondaryAccent.copy(alpha = 0.06f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.92f, h * 0.44f),
+                    radius = w * 0.78f
+                ),
+                radius = w * 0.78f,
+                center = Offset(w * 0.92f, h * 0.44f)
+            )
+
+            // Bottom-left vibrant neon red aura
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.dangerAccent.copy(alpha = 0.22f),
+                        palette.dangerAccent.copy(alpha = 0.06f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.18f, h * 0.86f),
+                    radius = w * 0.80f
+                ),
+                radius = w * 0.80f,
+                center = Offset(w * 0.18f, h * 0.86f)
+            )
+        }
+        content()
+    }
+}
+
+@Composable
+fun NeonGlassCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(22.dp),
+    borderColors: List<Color> = listOf(
+        NeonTokens.Cyan.copy(alpha = 0.45f),
+        NeonTokens.Green.copy(alpha = 0.25f),
+        NeonTokens.Red.copy(alpha = 0.35f)
+    ),
+    borderWidth: Dp = 1.dp,
+    glassAlpha: Float = 0.72f,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val border = BorderStroke(borderWidth, Brush.linearGradient(colors = borderColors))
+    val bgBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color(0xFF152344).copy(alpha = glassAlpha),
+            Color(0xFF0A1123).copy(alpha = (glassAlpha + 0.08f).coerceAtMost(0.92f))
+        )
+    )
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = shape,
+            color = Color.Transparent,
+            border = border,
+            modifier = modifier
+        ) {
+            Column(modifier = Modifier.background(bgBrush), content = content)
+        }
+    } else {
+        Surface(
+            shape = shape,
+            color = Color.Transparent,
+            border = border,
+            modifier = modifier
+        ) {
+            Column(modifier = Modifier.background(bgBrush), content = content)
+        }
+    }
 }
 `,
   },
@@ -816,7 +1030,7 @@ fun ClipVaultTheme(
     name: 'ClipboardLinkMonitor.kt',
     group: 'Data & MediaStore',
     language: 'kotlin',
-    summary: 'Чтение буфера обмена при возврате фокуса в окно и распознавание ссылок YouTube, Instagram и Rutube.',
+    summary: 'Надёжное чтение всех элементов буфера обмена, ручная кнопка проверки и распознавание YouTube, Instagram и Rutube.',
     content: `package com.clipvault.app.data
 
 import android.content.ClipboardManager
@@ -836,47 +1050,101 @@ data class DetectedVideoLink(
     val videoId: String
 )
 
+sealed interface ClipboardInspectResult {
+    data class Found(val link: DetectedVideoLink) : ClipboardInspectResult
+    data class Unsupported(val text: String) : ClipboardInspectResult
+    data object Empty : ClipboardInspectResult
+}
+
 class ClipboardLinkMonitor(private val context: Context) {
 
     private var lastHandledUrl: String? = null
 
     fun inspectClipboardIfFresh(): DetectedVideoLink? {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            ?: return null
-        if (!clipboard.hasPrimaryClip()) return null
-
-        val clipText = clipboard.primaryClip
-            ?.getItemAt(0)
-            ?.coerceToText(context)
-            ?.toString()
-            ?.trim()
-            ?: return null
-
-        val extracted = extractSupportedLink(clipText) ?: return null
-        if (extracted.canonicalUrl == lastHandledUrl) {
+        val result = readAndParseClipboard()
+        val found = (result as? ClipboardInspectResult.Found)?.link ?: return null
+        if (found.canonicalUrl == lastHandledUrl) {
             return null
         }
-        lastHandledUrl = extracted.canonicalUrl
-        return extracted
+        lastHandledUrl = found.canonicalUrl
+        return found
+    }
+
+    fun inspectClipboardForce(): ClipboardInspectResult {
+        val result = readAndParseClipboard()
+        if (result is ClipboardInspectResult.Found) {
+            lastHandledUrl = result.link.canonicalUrl
+        }
+        return result
     }
 
     fun markHandled(url: String) {
         lastHandledUrl = url
     }
 
+    private fun readAndParseClipboard(): ClipboardInspectResult {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            ?: return ClipboardInspectResult.Empty
+        if (!clipboard.hasPrimaryClip()) return ClipboardInspectResult.Empty
+
+        val clip = clipboard.primaryClip ?: return ClipboardInspectResult.Empty
+        if (clip.itemCount <= 0) return ClipboardInspectResult.Empty
+
+        val candidates = buildList {
+            for (i in 0 until clip.itemCount) {
+                val item = clip.getItemAt(i) ?: continue
+                item.uri?.toString()?.takeIf { it.isNotBlank() }?.let { add(it) }
+                item.text?.toString()?.takeIf { it.isNotBlank() }?.let { add(it) }
+                item.htmlText?.takeIf { it.isNotBlank() }?.let { add(it) }
+                runCatching { item.coerceToText(context)?.toString() }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { add(it) }
+            }
+        }
+
+        if (candidates.isEmpty()) return ClipboardInspectResult.Empty
+
+        for (candidate in candidates) {
+            val link = extractSupportedLink(candidate)
+            if (link != null) {
+                return ClipboardInspectResult.Found(link)
+            }
+        }
+
+        val firstText = candidates.firstOrNull()?.trim().orEmpty()
+        return if (firstText.isBlank()) {
+            ClipboardInspectResult.Empty
+        } else {
+            ClipboardInspectResult.Unsupported(firstText)
+        }
+    }
+
     companion object {
-        private val URL_REGEX = Regex("""https?://[^\\s"<>]+""")
+        private val URL_REGEX = Regex(
+            """(?:https?://)?(?:www\\.|m\\.|music\\.)?(?:youtube\\.com|youtu\\.be|instagram\\.com|rutube\\.ru)/[^\\s"<>]+""",
+            RegexOption.IGNORE_CASE
+        )
 
         fun extractSupportedLink(input: String): DetectedVideoLink? {
-            val candidate = URL_REGEX.find(input)?.value ?: return null
-            val uri = runCatching { Uri.parse(candidate) }.getOrNull() ?: return null
+            val rawMatch = URL_REGEX.find(input)?.value ?: return null
+            val cleaned = rawMatch.trimEnd('.', ',', ';', '!', '?', ')', ']', '"', '\\'')
+            val normalized = if (cleaned.startsWith("http://", ignoreCase = true) ||
+                cleaned.startsWith("https://", ignoreCase = true)
+            ) {
+                cleaned
+            } else {
+                "https://$cleaned"
+            }
+
+            val uri = runCatching { Uri.parse(normalized) }.getOrNull() ?: return null
             val host = uri.host?.lowercase() ?: return null
 
             return when {
                 host == "youtu.be" -> {
                     val id = uri.pathSegments.firstOrNull()?.takeIf { it.length in 6..20 } ?: return null
                     DetectedVideoLink(
-                        rawUrl = candidate,
+                        rawUrl = normalized,
                         canonicalUrl = "https://www.youtube.com/watch?v=$id",
                         platform = VideoPlatform.YOUTUBE,
                         videoId = id
@@ -885,12 +1153,12 @@ class ClipboardLinkMonitor(private val context: Context) {
                 host.endsWith("youtube.com") -> {
                     val vId = uri.getQueryParameter("v")?.takeIf { it.length in 6..20 }
                     val segs = uri.pathSegments
-                    val pathId = if (segs.size >= 2 && segs[0] in listOf("shorts", "embed", "live")) {
+                    val pathId = if (segs.size >= 2 && segs[0] in listOf("shorts", "embed", "live", "v")) {
                         segs[1]
                     } else null
                     val id = vId ?: pathId ?: return null
                     DetectedVideoLink(
-                        rawUrl = candidate,
+                        rawUrl = normalized,
                         canonicalUrl = "https://www.youtube.com/watch?v=$id",
                         platform = VideoPlatform.YOUTUBE,
                         videoId = id
@@ -898,11 +1166,25 @@ class ClipboardLinkMonitor(private val context: Context) {
                 }
                 host.endsWith("instagram.com") -> {
                     val segs = uri.pathSegments
+                    if (segs.isEmpty()) return null
+                    if (segs[0] == "share" && segs.size >= 2) {
+                        val id = segs.last()
+                        return DetectedVideoLink(
+                            rawUrl = normalized,
+                            canonicalUrl = normalized.substringBefore("?"),
+                            platform = VideoPlatform.INSTAGRAM,
+                            videoId = id
+                        )
+                    }
                     val idx = segs.indexOfFirst { it in listOf("reel", "reels", "p", "tv") }
                     val code = if (idx >= 0 && idx + 1 < segs.size) segs[idx + 1] else return null
-                    val kind = if (segs[idx] == "p") "p" else if (segs[idx] == "tv") "tv" else "reel"
+                    val kind = when (segs[idx]) {
+                        "p" -> "p"
+                        "tv" -> "tv"
+                        else -> "reel"
+                    }
                     DetectedVideoLink(
-                        rawUrl = candidate,
+                        rawUrl = normalized,
                         canonicalUrl = "https://www.instagram.com/$kind/$code/",
                         platform = VideoPlatform.INSTAGRAM,
                         videoId = code
@@ -911,11 +1193,19 @@ class ClipboardLinkMonitor(private val context: Context) {
                 host.endsWith("rutube.ru") -> {
                     val segs = uri.pathSegments
                     val idx = segs.indexOfFirst { it == "video" || it == "shorts" }
-                    val id = if (idx >= 0 && idx + 1 < segs.size) segs[idx + 1] else return null
+                    if (idx < 0 || idx + 1 >= segs.size) return null
                     val type = segs[idx]
+                    val isPrivate = segs.getOrNull(idx + 1) == "private" && idx + 2 < segs.size
+                    val id = if (isPrivate) segs[idx + 2] else segs[idx + 1]
+                    val privateKey = uri.getQueryParameter("p")
+                    val canonical = if (isPrivate && !privateKey.isNullOrBlank()) {
+                        "https://rutube.ru/video/private/$id/?p=$privateKey"
+                    } else {
+                        "https://rutube.ru/$type/$id/"
+                    }
                     DetectedVideoLink(
-                        rawUrl = candidate,
-                        canonicalUrl = "https://rutube.ru/$type/$id/",
+                        rawUrl = normalized,
+                        canonicalUrl = canonical,
                         platform = VideoPlatform.RUTUBE,
                         videoId = id
                     )
@@ -1327,6 +1617,7 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.clipvault.app.data.ClipboardInspectResult
 import com.clipvault.app.data.ClipboardLinkMonitor
 import com.clipvault.app.data.DetectedVideoLink
 import com.clipvault.app.data.DownloadForegroundService
@@ -1367,9 +1658,10 @@ data class MainUiState(
     val isLoadingMetadata: Boolean = false,
     val selectedQuality: VideoQuality = VideoQuality.FHD_1080,
     val autoDetectClipboard: Boolean = true,
-    val themeSeed: ThemeSeed = ThemeSeed.DYNAMIC,
+    val themeSeed: ThemeSeed = ThemeSeed.NEON_TRIAD,
     val tasks: List<DownloadTaskUi> = emptyList(),
-    val activePlayerTask: DownloadTaskUi? = null
+    val activePlayerTask: DownloadTaskUi? = null,
+    val clipboardNotice: String? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -1387,8 +1679,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onWindowFocusGained() {
         if (!_uiState.value.autoDetectClipboard) return
+        if (_uiState.value.clipboardPromptLink != null) return
         val freshLink = clipboardMonitor.inspectClipboardIfFresh() ?: return
         presentDownloadPrompt(freshLink)
+    }
+
+    fun checkClipboardManually() {
+        when (val result = clipboardMonitor.inspectClipboardForce()) {
+            is ClipboardInspectResult.Found -> {
+                _uiState.update { it.copy(inputUrl = result.link.canonicalUrl) }
+                presentDownloadPrompt(result.link)
+            }
+            is ClipboardInspectResult.Unsupported -> {
+                _uiState.update {
+                    it.copy(
+                        inputUrl = result.text.take(300),
+                        clipboardNotice = "В буфере нет поддерживаемой ссылки YouTube, Instagram или Rutube"
+                    )
+                }
+            }
+            ClipboardInspectResult.Empty -> {
+                _uiState.update {
+                    it.copy(clipboardNotice = "Буфер обмена пуст — вставьте ссылку вручную или через «Поделиться»")
+                }
+            }
+        }
+    }
+
+    fun clearClipboardNotice() {
+        _uiState.update { it.copy(clipboardNotice = null) }
     }
 
     fun onSharedTextReceived(sharedText: String) {
@@ -1398,7 +1717,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun inspectManualUrl() {
-        val link = ClipboardLinkMonitor.extractSupportedLink(_uiState.value.inputUrl) ?: return
+        val link = ClipboardLinkMonitor.extractSupportedLink(_uiState.value.inputUrl)
+        if (link == null) {
+            _uiState.update {
+                it.copy(clipboardNotice = "Укажите ссылку YouTube, Instagram Reels или Rutube")
+            }
+            return
+        }
         presentDownloadPrompt(link)
     }
 
@@ -1569,13 +1894,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
@@ -1584,14 +1917,21 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.clipvault.app.ui.MainViewModel
 import com.clipvault.app.ui.screens.ClipboardPromptSheet
 import com.clipvault.app.ui.screens.GalleryScreen
@@ -1599,10 +1939,15 @@ import com.clipvault.app.ui.screens.HomeScreen
 import com.clipvault.app.ui.screens.InAppVideoPlayerSheet
 import com.clipvault.app.ui.screens.SettingsScreen
 import com.clipvault.app.ui.theme.ClipVaultTheme
+import com.clipvault.app.ui.theme.NeonGlassBackdrop
+import com.clipvault.app.ui.theme.NeonTokens
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+    private val focusClipboardCheck = Runnable {
+        viewModel.onWindowFocusGained()
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -1610,78 +1955,150 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        )
         requestRuntimePermissions()
         handleIncomingIntent(intent)
 
         setContent {
             val state by viewModel.uiState.collectAsState()
+            val context = LocalContext.current
             var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
+            LaunchedEffect(state.clipboardNotice) {
+                val msg = state.clipboardNotice ?: return@LaunchedEffect
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                viewModel.clearClipboardNotice()
+            }
+
             ClipVaultTheme(seed = state.themeSeed) {
-                Scaffold(
-                    bottomBar = {
-                        NavigationBar {
-                            NavigationBarItem(
-                                selected = selectedTab == 0,
-                                onClick = { selectedTab = 0 },
-                                icon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                                label = { Text("Загрузки") }
+                NeonGlassBackdrop {
+                    Scaffold(
+                        containerColor = Color.Transparent,
+                        bottomBar = {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xD9080F20))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    NeonTokens.Cyan.copy(alpha = 0.55f),
+                                                    NeonTokens.Green.copy(alpha = 0.45f),
+                                                    NeonTokens.Red.copy(alpha = 0.55f)
+                                                )
+                                            )
+                                        )
+                                )
+                                NavigationBar(
+                                    containerColor = Color.Transparent,
+                                    tonalElevation = 0.dp
+                                ) {
+                                    NavigationBarItem(
+                                        selected = selectedTab == 0,
+                                        onClick = { selectedTab = 0 },
+                                        icon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                                        label = {
+                                            Text(
+                                                "Загрузки",
+                                                fontWeight = if (selectedTab == 0) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = NeonTokens.Cyan,
+                                            selectedTextColor = NeonTokens.Cyan,
+                                            indicatorColor = NeonTokens.Cyan.copy(alpha = 0.16f),
+                                            unselectedIconColor = NeonTokens.TextSecondary,
+                                            unselectedTextColor = NeonTokens.TextSecondary
+                                        )
+                                    )
+                                    NavigationBarItem(
+                                        selected = selectedTab == 1,
+                                        onClick = { selectedTab = 1 },
+                                        icon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
+                                        label = {
+                                            Text(
+                                                "Галерея",
+                                                fontWeight = if (selectedTab == 1) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = NeonTokens.Green,
+                                            selectedTextColor = NeonTokens.Green,
+                                            indicatorColor = NeonTokens.Green.copy(alpha = 0.16f),
+                                            unselectedIconColor = NeonTokens.TextSecondary,
+                                            unselectedTextColor = NeonTokens.TextSecondary
+                                        )
+                                    )
+                                    NavigationBarItem(
+                                        selected = selectedTab == 2,
+                                        onClick = { selectedTab = 2 },
+                                        icon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
+                                        label = {
+                                            Text(
+                                                "Тема",
+                                                fontWeight = if (selectedTab == 2) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = NeonTokens.Red,
+                                            selectedTextColor = NeonTokens.Red,
+                                            indicatorColor = NeonTokens.Red.copy(alpha = 0.18f),
+                                            unselectedIconColor = NeonTokens.TextSecondary,
+                                            unselectedTextColor = NeonTokens.TextSecondary
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    ) { innerPadding ->
+                        when (selectedTab) {
+                            0 -> HomeScreen(
+                                state = state,
+                                modifier = Modifier.padding(innerPadding),
+                                onUrlChange = viewModel::onUrlInputChange,
+                                onInspectClick = viewModel::inspectManualUrl,
+                                onCheckClipboard = viewModel::checkClipboardManually,
+                                onOpenPlayer = viewModel::openPlayer
                             )
-                            NavigationBarItem(
-                                selected = selectedTab == 1,
-                                onClick = { selectedTab = 1 },
-                                icon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
-                                label = { Text("Галерея") }
+                            1 -> GalleryScreen(
+                                tasks = state.tasks.filter { it.isCompleted },
+                                modifier = Modifier.padding(innerPadding),
+                                onOpenPlayer = viewModel::openPlayer
                             )
-                            NavigationBarItem(
-                                selected = selectedTab == 2,
-                                onClick = { selectedTab = 2 },
-                                icon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
-                                label = { Text("Тема") }
+                            else -> SettingsScreen(
+                                state = state,
+                                modifier = Modifier.padding(innerPadding),
+                                onToggleAutoClipboard = viewModel::setAutoDetectClipboard,
+                                onSelectSeed = viewModel::setThemeSeed
                             )
                         }
-                    }
-                ) { innerPadding ->
-                    when (selectedTab) {
-                        0 -> HomeScreen(
-                            state = state,
-                            modifier = Modifier.padding(innerPadding),
-                            onUrlChange = viewModel::onUrlInputChange,
-                            onInspectClick = viewModel::inspectManualUrl,
-                            onCheckClipboard = viewModel::onWindowFocusGained,
-                            onOpenPlayer = viewModel::openPlayer
-                        )
-                        1 -> GalleryScreen(
-                            tasks = state.tasks.filter { it.isCompleted },
-                            modifier = Modifier.padding(innerPadding),
-                            onOpenPlayer = viewModel::openPlayer
-                        )
-                        else -> SettingsScreen(
-                            state = state,
-                            modifier = Modifier.padding(innerPadding),
-                            onToggleAutoClipboard = viewModel::setAutoDetectClipboard,
-                            onSelectSeed = viewModel::setThemeSeed
-                        )
-                    }
 
-                    state.clipboardPromptLink?.let { detectedLink ->
-                        ClipboardPromptSheet(
-                            link = detectedLink,
-                            metadata = state.clipboardMetadata,
-                            isLoading = state.isLoadingMetadata,
-                            selectedQuality = state.selectedQuality,
-                            onSelectQuality = viewModel::selectQuality,
-                            onConfirmDownload = viewModel::startDownloadFromPrompt,
-                            onDismiss = viewModel::dismissClipboardPrompt
-                        )
-                    }
+                        state.clipboardPromptLink?.let { detectedLink ->
+                            ClipboardPromptSheet(
+                                link = detectedLink,
+                                metadata = state.clipboardMetadata,
+                                isLoading = state.isLoadingMetadata,
+                                selectedQuality = state.selectedQuality,
+                                onSelectQuality = viewModel::selectQuality,
+                                onConfirmDownload = viewModel::startDownloadFromPrompt,
+                                onDismiss = viewModel::dismissClipboardPrompt
+                            )
+                        }
 
-                    state.activePlayerTask?.let { playerTask ->
-                        InAppVideoPlayerSheet(
-                            task = playerTask,
-                            onDismiss = viewModel::closePlayer
-                        )
+                        state.activePlayerTask?.let { playerTask ->
+                            InAppVideoPlayerSheet(
+                                task = playerTask,
+                                onDismiss = viewModel::closePlayer
+                            )
+                        }
                     }
                 }
             }
@@ -1690,10 +2107,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // Android 10+ разрешает чтение буфера обмена только когда приложение в фокусе
+        // Android 10–15 требует фокус окна и небольшую паузу после возврата из другого приложения
+        window.decorView.removeCallbacks(focusClipboardCheck)
         if (hasFocus) {
-            viewModel.onWindowFocusGained()
+            window.decorView.postDelayed(focusClipboardCheck, 150L)
         }
+    }
+
+    override fun onDestroy() {
+        window.decorView.removeCallbacks(focusClipboardCheck)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1738,8 +2161,10 @@ import android.net.Uri
 import android.os.Build
 import android.util.Size
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -1771,9 +2196,13 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.clipvault.app.data.DetectedVideoLink
 import com.clipvault.app.data.VideoMetadata
+import com.clipvault.app.data.VideoPlatform
 import com.clipvault.app.data.VideoQuality
 import com.clipvault.app.ui.DownloadTaskUi
 import com.clipvault.app.ui.MainUiState
+import com.clipvault.app.ui.theme.LocalNeonPalette
+import com.clipvault.app.ui.theme.NeonGlassCard
+import com.clipvault.app.ui.theme.NeonTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -1787,12 +2216,13 @@ fun HomeScreen(
     onOpenPlayer: (DownloadTaskUi) -> Unit
 ) {
     val taskRows = remember(state.tasks) { state.tasks.chunked(3) }
+    val neon = LocalNeonPalette.current
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(vertical = 18.dp)
     ) {
         item {
@@ -1800,20 +2230,36 @@ fun HomeScreen(
                 Text(
                     text = "ClipVault",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = NeonTokens.TextPrimary
+                )
+                Box(
+                    modifier = Modifier
+                        .width(88.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(neon.primaryAccent, neon.secondaryAccent, neon.dangerAccent)
+                            )
+                        )
                 )
                 Text(
                     text = "YouTube · Instagram Reels · Rutube — прямо в галерею",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = NeonTokens.TextSecondary
                 )
             }
         }
 
         item {
-            Surface(
+            NeonGlassCard(
                 shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                borderColors = listOf(
+                    neon.primaryAccent.copy(alpha = 0.65f),
+                    neon.secondaryAccent.copy(alpha = 0.42f),
+                    neon.dangerAccent.copy(alpha = 0.50f)
+                ),
+                glassAlpha = 0.74f,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -1826,32 +2272,61 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
-                        placeholder = { Text("Вставьте ссылку на видео...") }
+                        placeholder = {
+                            Text(
+                                "Вставьте ссылку на видео...",
+                                color = NeonTokens.TextSecondary.copy(alpha = 0.72f)
+                            )
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = NeonTokens.GlassField,
+                            unfocusedContainerColor = NeonTokens.GlassField,
+                            focusedBorderColor = neon.primaryAccent,
+                            unfocusedBorderColor = neon.primaryAccent.copy(alpha = 0.30f),
+                            focusedTextColor = NeonTokens.TextPrimary,
+                            unfocusedTextColor = NeonTokens.TextPrimary,
+                            cursorColor = neon.primaryAccent
+                        )
                     )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        FilledTonalButton(
+                        OutlinedButton(
                             onClick = onCheckClipboard,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.70f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = neon.secondaryAccent.copy(alpha = 0.14f),
+                                contentColor = neon.secondaryAccent
+                            )
                         ) {
                             Icon(Icons.Rounded.ContentPaste, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Из буфера")
+                            Text("Из буфера", fontWeight = FontWeight.SemiBold)
                         }
 
                         Button(
                             onClick = onInspectClick,
                             enabled = state.inputUrl.isNotBlank(),
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = neon.primaryAccent,
+                                contentColor = Color(0xFF03141F),
+                                disabledContainerColor = Color(0x55182744),
+                                disabledContentColor = NeonTokens.TextSecondary.copy(alpha = 0.55f)
+                            )
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Скачать")
+                            Text("Скачать", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1860,12 +2335,24 @@ fun HomeScreen(
 
         if (state.tasks.isNotEmpty()) {
             item {
-                Text(
-                    text = "Активные и недавние загрузки",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Активные и недавние загрузки",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NeonTokens.TextPrimary
+                    )
+                    Text(
+                        text = "\${state.tasks.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = neon.primaryAccent
+                    )
+                }
             }
 
             items(
@@ -1900,162 +2387,219 @@ private fun DownloadGridCard(
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val neon = LocalNeonPalette.current
     val percent = (task.progress * 100).toInt().coerceIn(0, 100)
 
-    Surface(
+    val cardBorderColors = when {
+        task.error != null -> listOf(
+            NeonTokens.Red.copy(alpha = 0.80f),
+            NeonTokens.Red.copy(alpha = 0.45f)
+        )
+        task.isCompleted -> listOf(
+            neon.secondaryAccent.copy(alpha = 0.58f),
+            neon.primaryAccent.copy(alpha = 0.34f)
+        )
+        else -> listOf(
+            neon.primaryAccent.copy(alpha = 0.78f),
+            neon.secondaryAccent.copy(alpha = 0.52f)
+        )
+    }
+
+    val platformAccent = when (task.platform) {
+        VideoPlatform.YOUTUBE -> NeonTokens.Red
+        VideoPlatform.INSTAGRAM -> Color(0xFFFF4D88)
+        VideoPlatform.RUTUBE -> NeonTokens.Cyan
+    }
+
+    NeonGlassCard(
         onClick = { if (task.isCompleted) onOpenPlayer(task) },
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        borderColors = cardBorderColors,
+        glassAlpha = 0.76f,
         modifier = modifier
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(4f / 3f)
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .background(Color(0xFF091225)),
+            contentAlignment = Alignment.Center
+        ) {
+            VideoThumbnailPreview(
+                thumbnailUrl = task.thumbnailUrl,
+                galleryUri = task.galleryUri,
+                contentDescription = task.title,
+                modifier = Modifier.fillMaxSize()
+            )
+
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(4f / 3f)
-                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center
-            ) {
-                VideoThumbnailPreview(
-                    thumbnailUrl = task.thumbnailUrl,
-                    galleryUri = task.galleryUri,
-                    contentDescription = task.title,
-                    modifier = Modifier.fillMaxSize()
-                )
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xCC040814)
+                            )
+                        )
+                    )
+            )
 
+            if (!task.isCompleted && task.error == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = 0.7f)
-                                )
-                            )
-                        )
-                )
-
-                if (!task.isCompleted && task.error == null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.45f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "$percent%",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
+                        .background(Color(0x8A050A18)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "$percent%",
+                        color = neon.primaryAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else if (task.isCompleted) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xB3091226),
+                    border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.72f)),
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Смотреть",
+                            tint = NeonTokens.TextPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                } else if (task.isCompleted) {
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = 7.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(platformAccent)
+                )
+                Text(
+                    text = task.platform.displayName,
+                    color = Color.White.copy(alpha = 0.94f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = task.title,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 14.sp,
+                maxLines = 2,
+                minLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = NeonTokens.TextPrimary
+            )
+
+            if (!task.isCompleted && task.error == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0x661E2E4E))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(task.progress.coerceIn(0.06f, 1f))
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(neon.primaryAccent, neon.secondaryAccent)
+                                )
+                            )
+                    )
+                }
+                Text(
+                    text = task.speedText.ifEmpty { task.stageLabel },
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = neon.primaryAccent
+                )
+            } else if (task.isCompleted) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Surface(
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.55f),
-                        modifier = Modifier.size(32.dp)
+                        onClick = { onOpenPlayer(task) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = neon.primaryAccent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, neon.primaryAccent.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(30.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = "Смотреть",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-
-                Text(
-                    text = task.platform.displayName,
-                    color = Color.White.copy(alpha = 0.92f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(horizontal = 7.dp, vertical = 5.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = task.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    lineHeight = 14.sp,
-                    maxLines = 2,
-                    minLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                if (!task.isCompleted && task.error == null) {
-                    LinearProgressIndicator(
-                        progress = { task.progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                    )
-                    Text(
-                        text = task.speedText.ifEmpty { task.stageLabel },
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                } else if (task.isCompleted) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilledTonalIconButton(
-                            onClick = { onOpenPlayer(task) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(30.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "Смотреть",
+                                tint = neon.primaryAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-                        OutlinedIconButton(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(task.description))
-                                Toast.makeText(context, "Описание скопировано", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.size(30.dp)
-                        ) {
+                    }
+                    Surface(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(task.description))
+                            Toast.makeText(context, "Описание скопировано", Toast.LENGTH_SHORT).show()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = neon.secondaryAccent.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.52f)),
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
                                 contentDescription = "Копировать описание",
+                                tint = neon.secondaryAccent,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
                     }
-                } else if (task.error != null) {
-                    Text(
-                        text = task.error,
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.error
-                    )
                 }
+            } else if (task.error != null) {
+                Text(
+                    text = task.error,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = NeonTokens.Red
+                )
             }
         }
     }
@@ -2082,7 +2626,7 @@ fun VideoThumbnailPreview(
         Icon(
             imageVector = Icons.Rounded.VideoLibrary,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+            tint = NeonTokens.Cyan.copy(alpha = 0.38f),
             modifier = Modifier.size(24.dp)
         )
 
@@ -2138,10 +2682,25 @@ fun ClipboardPromptSheet(
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val neon = LocalNeonPalette.current
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        containerColor = NeonTokens.GlassSheet,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 12.dp)
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(neon.primaryAccent, neon.secondaryAccent, neon.dangerAccent)
+                        )
+                    )
+            )
+        }
     ) {
         Column(
             modifier = Modifier
@@ -2152,12 +2711,16 @@ fun ClipboardPromptSheet(
         ) {
             Text(
                 text = "Найдена ссылка в буфере обмена",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                color = NeonTokens.TextPrimary
             )
 
-            Surface(
+            NeonGlassCard(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer
+                borderColors = listOf(
+                    neon.primaryAccent.copy(alpha = 0.55f),
+                    neon.dangerAccent.copy(alpha = 0.45f)
+                )
             ) {
                 Row(
                     modifier = Modifier
@@ -2170,7 +2733,12 @@ fun ClipboardPromptSheet(
                         modifier = Modifier
                             .size(width = 96.dp, height = 60.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(
+                                width = 1.dp,
+                                color = neon.primaryAccent.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .background(Color(0xFF0A1428))
                     ) {
                         VideoThumbnailPreview(
                             thumbnailUrl = metadata?.thumbnailUrl,
@@ -2183,22 +2751,26 @@ fun ClipboardPromptSheet(
                         Text(
                             text = if (isLoading) "Получение метаданных..." else (metadata?.title ?: link.canonicalUrl),
                             style = MaterialTheme.typography.titleMedium,
+                            color = NeonTokens.TextPrimary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "\${link.platform.displayName} · \${metadata?.author ?: link.videoId}",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = NeonTokens.TextSecondary
                         )
                     }
                 }
             }
 
             metadata?.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                Surface(
+                NeonGlassCard(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer
+                    borderColors = listOf(
+                        neon.secondaryAccent.copy(alpha = 0.48f),
+                        neon.primaryAccent.copy(alpha = 0.25f)
+                    )
                 ) {
                     Column(
                         modifier = Modifier
@@ -2214,21 +2786,22 @@ fun ClipboardPromptSheet(
                             Text(
                                 text = "Описание ролика",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = NeonTokens.TextSecondary
                             )
                             TextButton(
                                 onClick = {
                                     clipboard.setText(AnnotatedString(desc))
                                     Toast.makeText(context, "Описание скопировано", Toast.LENGTH_SHORT).show()
-                                }
+                                },
+                                colors = ButtonDefaults.textButtonColors(contentColor = neon.secondaryAccent)
                             ) {
-                                Text("Копировать")
+                                Text("Копировать", fontWeight = FontWeight.SemiBold)
                             }
                         }
                         Text(
                             text = desc,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = NeonTokens.TextSecondary,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2240,35 +2813,40 @@ fun ClipboardPromptSheet(
                 Text(
                     text = "Качество сохранения",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = NeonTokens.TextSecondary
                 )
                 VideoQuality.entries.forEach { quality ->
                     val active = quality == selectedQuality
-                    Surface(
+                    NeonGlassCard(
                         onClick = { onSelectQuality(quality) },
                         shape = RoundedCornerShape(14.dp),
-                        color = if (active) {
-                            MaterialTheme.colorScheme.primaryContainer
+                        borderColors = if (active) {
+                            listOf(neon.primaryAccent.copy(alpha = 0.90f), neon.secondaryAccent.copy(alpha = 0.65f))
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        }
+                            listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f))
+                        },
+                        glassAlpha = if (active) 0.85f else 0.56f
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = quality.label,
-                                color = if (active) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
+                                color = if (active) neon.primaryAccent else NeonTokens.TextPrimary,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                             )
-                            RadioButton(selected = active, onClick = { onSelectQuality(quality) })
+                            RadioButton(
+                                selected = active,
+                                onClick = { onSelectQuality(quality) },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = neon.primaryAccent,
+                                    unselectedColor = NeonTokens.TextSecondary
+                                )
+                            )
                         }
                     }
                 }
@@ -2279,9 +2857,13 @@ fun ClipboardPromptSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = neon.primaryAccent,
+                    contentColor = Color(0xFF03141F)
+                )
             ) {
-                Text("Скачать в галерею")
+                Text("Скачать в галерею", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -2298,10 +2880,14 @@ fun ClipboardPromptSheet(
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -2315,9 +2901,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -2326,6 +2915,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.clipvault.app.ui.DownloadTaskUi
 import com.clipvault.app.ui.MainUiState
+import com.clipvault.app.ui.theme.LocalNeonPalette
+import com.clipvault.app.ui.theme.NeonGlassCard
+import com.clipvault.app.ui.theme.NeonTokens
 import com.clipvault.app.ui.theme.ThemeSeed
 
 @Composable
@@ -2334,6 +2926,8 @@ fun GalleryScreen(
     modifier: Modifier = Modifier,
     onOpenPlayer: (DownloadTaskUi) -> Unit
 ) {
+    val neon = LocalNeonPalette.current
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -2342,38 +2936,56 @@ fun GalleryScreen(
         contentPadding = PaddingValues(vertical = 20.dp)
     ) {
         item {
-            Text(
-                text = "Галерея ClipVault",
-                style = MaterialTheme.typography.headlineMedium
-            )
-            Text(
-                text = "Путь на устройстве: Movies/ClipVault",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Галерея ClipVault",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = NeonTokens.TextPrimary
+                )
+                Box(
+                    modifier = Modifier
+                        .width(72.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.horizontalGradient(listOf(neon.secondaryAccent, neon.primaryAccent))
+                        )
+                )
+                Text(
+                    text = "Путь на устройстве: Movies/ClipVault",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NeonTokens.TextSecondary
+                )
+            }
         }
 
         if (tasks.isEmpty()) {
             item {
-                Surface(
+                NeonGlassCard(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    borderColors = listOf(
+                        neon.secondaryAccent.copy(alpha = 0.45f),
+                        neon.primaryAccent.copy(alpha = 0.30f)
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "Скачанные ролики появятся здесь: их можно смотреть прямо в приложении или в системной галерее.",
                         modifier = Modifier.padding(20.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = NeonTokens.TextSecondary
                     )
                 }
             }
         }
 
         items(tasks, key = { it.id }) { item ->
-            Surface(
+            NeonGlassCard(
                 onClick = { onOpenPlayer(item) },
                 shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                borderColors = listOf(
+                    neon.secondaryAccent.copy(alpha = 0.52f),
+                    neon.primaryAccent.copy(alpha = 0.38f)
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -2387,6 +2999,12 @@ fun GalleryScreen(
                         modifier = Modifier
                             .size(width = 84.dp, height = 56.dp)
                             .clip(RoundedCornerShape(12.dp))
+                            .border(
+                                width = 1.dp,
+                                color = neon.primaryAccent.copy(alpha = 0.35f),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .background(Color(0xFF0A1428))
                     ) {
                         VideoThumbnailPreview(
                             thumbnailUrl = item.thumbnailUrl,
@@ -2399,6 +3017,7 @@ fun GalleryScreen(
                         Text(
                             text = item.title,
                             style = MaterialTheme.typography.titleMedium,
+                            color = NeonTokens.TextPrimary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2406,11 +3025,23 @@ fun GalleryScreen(
                         Text(
                             text = "\${item.platform.displayName} · \${item.quality.label}",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = NeonTokens.TextSecondary
                         )
                     }
-                    FilledTonalIconButton(onClick = { onOpenPlayer(item) }) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Смотреть")
+                    Surface(
+                        onClick = { onOpenPlayer(item) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = neon.secondaryAccent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.62f)),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = "Смотреть",
+                                tint = neon.secondaryAccent
+                            )
+                        }
                     }
                 }
             }
@@ -2426,6 +3057,7 @@ fun InAppVideoPlayerSheet(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val neon = LocalNeonPalette.current
 
     val exoPlayer = remember(task.galleryUri) {
         ExoPlayer.Builder(context).build().apply {
@@ -2444,7 +3076,21 @@ fun InAppVideoPlayerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        containerColor = NeonTokens.GlassSheet,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 12.dp)
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(neon.primaryAccent, neon.secondaryAccent, neon.dangerAccent)
+                        )
+                    )
+            )
+        }
     ) {
         Column(
             modifier = Modifier
@@ -2455,32 +3101,53 @@ fun InAppVideoPlayerSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (task.galleryUri != null) {
-                AndroidView(
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            player = exoPlayer
-                            useController = true
-                        }
-                    },
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(18.dp))
-                )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.linearGradient(
+                                listOf(
+                                    neon.primaryAccent.copy(alpha = 0.65f),
+                                    neon.dangerAccent.copy(alpha = 0.50f)
+                                )
+                            ),
+                            shape = RoundedCornerShape(18.dp)
+                        )
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                player = exoPlayer
+                                useController = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(text = task.title, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = NeonTokens.TextPrimary
+                )
                 Text(
                     text = "\${task.platform.displayName} · \${task.quality.label}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = neon.primaryAccent
                 )
             }
 
-            Surface(
+            NeonGlassCard(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer
+                borderColors = listOf(
+                    neon.secondaryAccent.copy(alpha = 0.55f),
+                    neon.primaryAccent.copy(alpha = 0.35f)
+                )
             ) {
                 Column(
                     modifier = Modifier
@@ -2491,23 +3158,30 @@ fun InAppVideoPlayerSheet(
                     Text(
                         text = "Описание видео",
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = NeonTokens.TextSecondary
                     )
                     Text(
                         text = task.description.ifBlank { "Описание отсутствует" },
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NeonTokens.TextPrimary
                     )
                     Button(
                         onClick = {
                             clipboard.setText(AnnotatedString(task.description))
                             Toast.makeText(context, "Описание скопировано", Toast.LENGTH_SHORT).show()
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = neon.secondaryAccent,
+                            contentColor = Color(0xFF021C11)
+                        )
                     ) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Скопировать описание")
+                        Text("Скопировать описание", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -2521,12 +3195,19 @@ fun InAppVideoPlayerSheet(
                         }
                         context.startActivity(viewIntent)
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, neon.primaryAccent.copy(alpha = 0.60f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = neon.primaryAccent.copy(alpha = 0.12f),
+                        contentColor = neon.primaryAccent
+                    )
                 ) {
                     Icon(Icons.Rounded.OpenInNew, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Открыть в системной галерее")
+                    Text("Открыть в системной галерее", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -2540,6 +3221,8 @@ fun SettingsScreen(
     onToggleAutoClipboard: (Boolean) -> Unit,
     onSelectSeed: (ThemeSeed) -> Unit
 ) {
+    val neon = LocalNeonPalette.current
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -2548,16 +3231,31 @@ fun SettingsScreen(
         contentPadding = PaddingValues(vertical = 20.dp)
     ) {
         item {
-            Text(
-                text = "Настройки и тема",
-                style = MaterialTheme.typography.headlineMedium
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Настройки и неон",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = NeonTokens.TextPrimary
+                )
+                Box(
+                    modifier = Modifier
+                        .width(72.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.horizontalGradient(listOf(neon.dangerAccent, neon.primaryAccent))
+                        )
+                )
+            }
         }
 
         item {
-            Surface(
+            NeonGlassCard(
                 shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer
+                borderColors = listOf(
+                    neon.secondaryAccent.copy(alpha = 0.50f),
+                    neon.primaryAccent.copy(alpha = 0.40f)
+                )
             ) {
                 Row(
                     modifier = Modifier
@@ -2567,35 +3265,51 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Авто-перехват из буфера", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Авто-перехват из буфера",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = NeonTokens.TextPrimary
+                        )
                         Text(
                             "Предлагать скачивание при открытии приложения со ссылкой в буфере",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = NeonTokens.TextSecondary
                         )
                     }
+                    Spacer(Modifier.width(12.dp))
                     Switch(
                         checked = state.autoDetectClipboard,
-                        onCheckedChange = onToggleAutoClipboard
+                        onCheckedChange = onToggleAutoClipboard,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF021C11),
+                            checkedTrackColor = neon.secondaryAccent,
+                            uncheckedThumbColor = NeonTokens.TextSecondary,
+                            uncheckedTrackColor = Color(0xFF1A2540)
+                        )
                     )
                 }
             }
         }
 
         item {
-            Text("Палитра Material You (Dark)", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Стекломорфизм и неоновые акценты",
+                style = MaterialTheme.typography.titleMedium,
+                color = NeonTokens.TextPrimary
+            )
         }
 
         items(ThemeSeed.entries) { seed ->
             val selected = state.themeSeed == seed
-            Surface(
+            NeonGlassCard(
                 onClick = { onSelectSeed(seed) },
                 shape = RoundedCornerShape(16.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
+                borderColors = if (selected) {
+                    listOf(seed.accent.copy(alpha = 0.90f), seed.secondary.copy(alpha = 0.70f))
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                }
+                    listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.06f))
+                },
+                glassAlpha = if (selected) 0.85f else 0.62f
             ) {
                 Row(
                     modifier = Modifier
@@ -2604,8 +3318,35 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(seed.label)
-                    RadioButton(selected = selected, onClick = { onSelectSeed(seed) })
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(seed.accent, seed.secondary, seed.tertiary)
+                                    )
+                                )
+                        )
+                        Text(
+                            seed.label,
+                            color = if (selected) seed.accent else NeonTokens.TextPrimary,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                    RadioButton(
+                        selected = selected,
+                        onClick = { onSelectSeed(seed) },
+                        colors = RadioButtonDefaults.colors(
+                            selectedColor = seed.accent,
+                            unselectedColor = NeonTokens.TextSecondary
+                        )
+                    )
                 }
             }
         }

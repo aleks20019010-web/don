@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.clipvault.app.data.ClipboardInspectResult
 import com.clipvault.app.data.ClipboardLinkMonitor
 import com.clipvault.app.data.DetectedVideoLink
 import com.clipvault.app.data.DownloadForegroundService
@@ -46,9 +47,10 @@ data class MainUiState(
     val isLoadingMetadata: Boolean = false,
     val selectedQuality: VideoQuality = VideoQuality.FHD_1080,
     val autoDetectClipboard: Boolean = true,
-    val themeSeed: ThemeSeed = ThemeSeed.DYNAMIC,
+    val themeSeed: ThemeSeed = ThemeSeed.NEON_TRIAD,
     val tasks: List<DownloadTaskUi> = emptyList(),
-    val activePlayerTask: DownloadTaskUi? = null
+    val activePlayerTask: DownloadTaskUi? = null,
+    val clipboardNotice: String? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -66,8 +68,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onWindowFocusGained() {
         if (!_uiState.value.autoDetectClipboard) return
+        if (_uiState.value.clipboardPromptLink != null) return
         val freshLink = clipboardMonitor.inspectClipboardIfFresh() ?: return
         presentDownloadPrompt(freshLink)
+    }
+
+    fun checkClipboardManually() {
+        when (val result = clipboardMonitor.inspectClipboardForce()) {
+            is ClipboardInspectResult.Found -> {
+                _uiState.update { it.copy(inputUrl = result.link.canonicalUrl) }
+                presentDownloadPrompt(result.link)
+            }
+            is ClipboardInspectResult.Unsupported -> {
+                _uiState.update {
+                    it.copy(
+                        inputUrl = result.text.take(300),
+                        clipboardNotice = "В буфере нет поддерживаемой ссылки YouTube, Instagram или Rutube"
+                    )
+                }
+            }
+            ClipboardInspectResult.Empty -> {
+                _uiState.update {
+                    it.copy(clipboardNotice = "Буфер обмена пуст — вставьте ссылку вручную или через «Поделиться»")
+                }
+            }
+        }
+    }
+
+    fun clearClipboardNotice() {
+        _uiState.update { it.copy(clipboardNotice = null) }
     }
 
     fun onSharedTextReceived(sharedText: String) {
@@ -77,7 +106,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun inspectManualUrl() {
-        val link = ClipboardLinkMonitor.extractSupportedLink(_uiState.value.inputUrl) ?: return
+        val link = ClipboardLinkMonitor.extractSupportedLink(_uiState.value.inputUrl)
+        if (link == null) {
+            _uiState.update {
+                it.copy(clipboardNotice = "Укажите ссылку YouTube, Instagram Reels или Rutube")
+            }
+            return
+        }
         presentDownloadPrompt(link)
     }
 
