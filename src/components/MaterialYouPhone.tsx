@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   Clipboard,
   Copy,
@@ -147,6 +148,7 @@ export interface InspectedVideo {
 
 export interface DownloadTask {
   id: string;
+  videoKey?: string;
   title: string;
   author: string;
   description: string;
@@ -207,6 +209,7 @@ function parseMb(sizeLabel: string): number {
 const INITIAL_GALLERY_TASKS: DownloadTask[] = [
   {
     id: 'seed-yt-1',
+    videoKey: 'youtube:dQw4w9WgXcQ',
     title: 'Норвежские фьорды в сумерках — съёмка с дрона 4K',
     author: 'Nordic Lens',
     description:
@@ -293,6 +296,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [inspectedVideo, setInspectedVideo] = useState<InspectedVideo | null>(null);
   const [selectedQualityId, setSelectedQualityId] = useState('1080p');
+  const [duplicateConfirmOpen, setDuplicateConfirmOpen] = useState(false);
   const [copiedDescKey, setCopiedDescKey] = useState<string | null>(null);
 
   const [playerTask, setPlayerTask] = useState<DownloadTask | null>(null);
@@ -355,6 +359,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     setSheetOpen(true);
     setSheetLoading(true);
     setSheetError(null);
+    setDuplicateConfirmOpen(false);
     setInspectedVideo(null);
 
     try {
@@ -449,6 +454,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     const taskId = `dl-${Date.now()}`;
     const newTask: DownloadTask = {
       id: taskId,
+      videoKey: `${inspectedVideo.platform}:${inspectedVideo.videoId}`,
       title: inspectedVideo.title,
       author: inspectedVideo.author,
       description: inspectedVideo.description,
@@ -470,6 +476,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
 
     setTasks((prev) => [newTask, ...prev]);
     setSheetOpen(false);
+    setDuplicateConfirmOpen(false);
     setUrlInput('');
     setActiveTab('downloads');
 
@@ -677,7 +684,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                     return (
                       <div
                         key={task.id}
-                        className="rounded-[16px] overflow-hidden flex flex-col backdrop-blur-lg"
+                        className="relative rounded-[16px] overflow-hidden flex flex-col backdrop-blur-lg"
                         style={{
                           background:
                             'linear-gradient(165deg, rgba(18, 30, 58, 0.74), rgba(8, 14, 28, 0.86))',
@@ -726,6 +733,21 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                             <span className="truncate">{PLATFORM_LABELS[task.platform]}</span>
                           </span>
                         </button>
+
+                        {task.completed && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteGalleryItem(task.id)}
+                            aria-label="Удалить видео"
+                            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#081124]/80 backdrop-blur-md flex items-center justify-center hover:bg-[#FF2E63]/25 transition-colors"
+                            style={{
+                              border: '1px solid rgba(255, 46, 99, 0.58)',
+                              color: '#FF2E63',
+                            }}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
 
                         <div className="p-2 flex-1 flex flex-col justify-between gap-1.5">
                           <p className="text-[11px] font-medium leading-[1.25] line-clamp-2 min-h-[28px]">
@@ -1138,8 +1160,52 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                 </div>
               )}
 
-              {inspectedVideo && !sheetLoading && (
+              {inspectedVideo && !sheetLoading && (() => {
+                const duplicateMatch = tasks.find(
+                  (t) => t.videoKey === `${inspectedVideo.platform}:${inspectedVideo.videoId}`
+                );
+                return (
                 <>
+                  {duplicateMatch && (
+                    <div
+                      className="rounded-[16px] p-3 flex items-center justify-between gap-2.5"
+                      style={{
+                        backgroundColor: 'rgba(255, 46, 99, 0.14)',
+                        border: '1px solid rgba(255, 183, 3, 0.65)',
+                      }}
+                    >
+                      <div className="flex items-start gap-2 min-w-0">
+                        <AlertTriangle className="w-4 h-4 text-[#FFB703] shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#FFD166]">
+                            {duplicateMatch.completed
+                              ? `Видео уже скачано (${duplicateMatch.qualityLabel})`
+                              : 'Видео уже скачивается сейчас'}
+                          </p>
+                          <p className="text-[11px]" style={{ color: palette.onSurfaceVariant }}>
+                            Можно сразу открыть готовое или скачать копию
+                          </p>
+                        </div>
+                      </div>
+                      {duplicateMatch.completed && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSheetOpen(false);
+                            openVideoPlayer(duplicateMatch);
+                          }}
+                          className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg shrink-0"
+                          style={{
+                            backgroundColor: 'rgba(0, 255, 157, 0.16)',
+                            color: '#00FF9D',
+                          }}
+                        >
+                          Открыть
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   <div
                     className="rounded-[18px] p-3 flex gap-3 items-center"
                     style={{
@@ -1247,21 +1313,66 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                     })}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleStartDownload}
-                    className="w-full min-h-[48px] rounded-[16px] text-sm font-bold flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
-                    style={{
-                      backgroundColor: palette.primary,
-                      color: palette.onPrimary,
-                      boxShadow: `0 8px 24px -6px ${palette.primary}`,
-                    }}
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Скачать в галерею</span>
-                  </button>
+                  {duplicateMatch && !duplicateConfirmOpen ? (
+                    <button
+                      type="button"
+                      onClick={() => setDuplicateConfirmOpen(true)}
+                      className="w-full min-h-[48px] rounded-[16px] text-sm font-bold flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
+                      style={{
+                        backgroundColor: '#FF2E63',
+                        color: '#FFFFFF',
+                        boxShadow: '0 8px 24px -6px rgba(255, 46, 99, 0.65)',
+                      }}
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Скачать повторно</span>
+                    </button>
+                  ) : duplicateMatch && duplicateConfirmOpen ? (
+                    <div
+                      className="rounded-[16px] p-3 space-y-2.5"
+                      style={{
+                        backgroundColor: 'rgba(255, 46, 99, 0.16)',
+                        border: '1px solid rgba(255, 46, 99, 0.60)',
+                      }}
+                    >
+                      <p className="text-xs font-medium text-white">
+                        Этот ролик уже есть в приложении. Скачать ещё одну копию?
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setDuplicateConfirmOpen(false)}
+                          className="min-h-[40px] rounded-[12px] text-xs font-semibold bg-white/10 text-white"
+                        >
+                          Отмена
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleStartDownload}
+                          className="min-h-[40px] rounded-[12px] text-xs font-bold bg-[#FF2E63] text-white"
+                        >
+                          Да, скачать
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleStartDownload}
+                      className="w-full min-h-[48px] rounded-[16px] text-sm font-bold flex items-center justify-center gap-2 transition-transform active:scale-[0.98]"
+                      style={{
+                        backgroundColor: palette.primary,
+                        color: palette.onPrimary,
+                        boxShadow: `0 8px 24px -6px ${palette.primary}`,
+                      }}
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Скачать в галерею</span>
+                    </button>
+                  )}
                 </>
-              )}
+                );
+              })()}
             </div>
           </div>
         )}
@@ -1418,6 +1529,20 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                     {playerTask.albumPath}
                   </p>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleDeleteGalleryItem(playerTask.id)}
+                  className="w-full min-h-[44px] rounded-[14px] text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+                  style={{
+                    backgroundColor: 'rgba(255, 46, 99, 0.14)',
+                    color: '#FF2E63',
+                    border: '1px solid rgba(255, 46, 99, 0.55)',
+                  }}
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Удалить видео из галереи</span>
+                </button>
               </div>
             </div>
           </div>

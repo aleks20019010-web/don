@@ -1,7 +1,9 @@
 package com.clipvault.app.data
 
+import android.app.RecoverableSecurityException
 import android.content.ContentValues
 import android.content.Context
+import android.content.IntentSender
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -9,7 +11,62 @@ import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
 
+sealed interface DeleteMediaResult {
+    data object Deleted : DeleteMediaResult
+    data class NeedsPermission(val intentSender: IntentSender) : DeleteMediaResult
+    data object Failed : DeleteMediaResult
+}
+
 class GalleryMediaSaver(private val context: Context) {
+
+    fun exists(uri: Uri): Boolean {
+        return when (uri.scheme) {
+            "file" -> uri.path?.let { File(it).exists() } ?: false
+            "content" -> runCatching {
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    null,
+                    null,
+                    null
+                )?.use { cursor -> cursor.moveToFirst() } ?: false
+            }.getOrDefault(false)
+            else -> false
+        }
+    }
+
+    fun deleteFromGallery(uri: Uri): DeleteMediaResult {
+        return try {
+            when (uri.scheme) {
+                "file" -> {
+                    val file = uri.path?.let { File(it) }
+                    if (file != null && file.exists()) {
+                        file.delete()
+                    }
+                    DeleteMediaResult.Deleted
+                }
+                "content" -> {
+                    val deletedRows = context.contentResolver.delete(uri, null, null)
+                    if (deletedRows > 0 || !exists(uri)) {
+                        DeleteMediaResult.Deleted
+                    } else {
+                        DeleteMediaResult.Failed
+                    }
+                }
+                else -> DeleteMediaResult.Deleted
+            }
+        } catch (security: SecurityException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                security is RecoverableSecurityException
+            ) {
+                DeleteMediaResult.NeedsPermission(security.userAction.actionIntent.intentSender)
+            } else {
+                DeleteMediaResult.Failed
+            }
+        } catch (_: Throwable) {
+            DeleteMediaResult.Failed
+        }
+    }
 
     fun saveToPublicGallery(
         sourceFile: File,

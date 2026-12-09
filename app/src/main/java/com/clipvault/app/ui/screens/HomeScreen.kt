@@ -19,11 +19,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -62,11 +64,13 @@ fun HomeScreen(
     onInspectClick: () -> Unit,
     onCheckClipboard: () -> Unit,
     onOpenPlayer: (DownloadTaskUi) -> Unit,
-    onRetryTask: (DownloadTaskUi) -> Unit = {}
+    onRetryTask: (DownloadTaskUi) -> Unit = {},
+    onDeleteTask: (DownloadTaskUi) -> Unit = {}
 ) {
     val taskRows = remember(state.tasks) { state.tasks.chunked(3) }
     val neon = LocalNeonPalette.current
     var inspectedErrorTask by remember { mutableStateOf<DownloadTaskUi?>(null) }
+    var deleteConfirmTask by remember { mutableStateOf<DownloadTaskUi?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -218,7 +222,14 @@ fun HomeScreen(
                             task = task,
                             modifier = Modifier.weight(1f),
                             onOpenPlayer = onOpenPlayer,
-                            onShowError = { inspectedErrorTask = it }
+                            onShowError = { inspectedErrorTask = it },
+                            onRequestDelete = { target ->
+                                if (target.isCompleted) {
+                                    deleteConfirmTask = target
+                                } else {
+                                    onDeleteTask(target)
+                                }
+                            }
                         )
                     }
                     repeat(3 - rowTasks.size) {
@@ -269,8 +280,48 @@ fun HomeScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { inspectedErrorTask = null }) {
-                    Text("Закрыть", color = NeonTokens.TextSecondary)
+                TextButton(
+                    onClick = {
+                        inspectedErrorTask = null
+                        onDeleteTask(failedTask)
+                    }
+                ) {
+                    Text("Удалить", color = NeonTokens.Red)
+                }
+            }
+        )
+    }
+
+    deleteConfirmTask?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteConfirmTask = null },
+            containerColor = NeonTokens.GlassSheet,
+            titleContentColor = NeonTokens.TextPrimary,
+            textContentColor = NeonTokens.TextSecondary,
+            title = { Text("Удалить видео?") },
+            text = {
+                Text(
+                    text = "«${target.title}» будет удалено из приложения и из галереи устройства.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deleteConfirmTask = null
+                        onDeleteTask(target)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NeonTokens.Red,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Удалить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteConfirmTask = null }) {
+                    Text("Отмена", color = NeonTokens.TextSecondary)
                 }
             }
         )
@@ -282,7 +333,8 @@ private fun DownloadGridCard(
     task: DownloadTaskUi,
     modifier: Modifier = Modifier,
     onOpenPlayer: (DownloadTaskUi) -> Unit,
-    onShowError: (DownloadTaskUi) -> Unit
+    onShowError: (DownloadTaskUi) -> Unit,
+    onRequestDelete: (DownloadTaskUi) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -393,6 +445,28 @@ private fun DownloadGridCard(
                             contentDescription = "Смотреть",
                             tint = NeonTokens.TextPrimary,
                             modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (task.isCompleted || task.error != null) {
+                Surface(
+                    onClick = { onRequestDelete(task) },
+                    shape = CircleShape,
+                    color = Color(0xBA091022),
+                    border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(24.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Удалить",
+                            tint = NeonTokens.Red,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
@@ -595,14 +669,17 @@ fun ClipboardPromptSheet(
     link: DetectedVideoLink,
     metadata: VideoMetadata?,
     isLoading: Boolean,
+    duplicateTask: DownloadTaskUi?,
     selectedQuality: VideoQuality,
     onSelectQuality: (VideoQuality) -> Unit,
+    onOpenExisting: (DownloadTaskUi) -> Unit,
     onConfirmDownload: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val neon = LocalNeonPalette.current
+    var showDuplicateConfirm by remember(link.canonicalUrl) { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -634,6 +711,62 @@ fun ClipboardPromptSheet(
                 style = MaterialTheme.typography.titleLarge,
                 color = NeonTokens.TextPrimary
             )
+
+            if (duplicateTask != null) {
+                NeonGlassCard(
+                    shape = RoundedCornerShape(16.dp),
+                    borderColors = listOf(
+                        NeonTokens.Red.copy(alpha = 0.85f),
+                        Color(0xFFFFB703).copy(alpha = 0.70f)
+                    ),
+                    glassAlpha = 0.88f
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = Color(0xFFFFB703),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (duplicateTask.isCompleted) {
+                                    "Это видео уже скачано (${duplicateTask.quality.label})"
+                                } else {
+                                    "Это видео уже загружается сейчас"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFFFFD166)
+                            )
+                            Text(
+                                text = if (duplicateTask.isCompleted) {
+                                    "Вы можете сразу открыть его или скачать повторно"
+                                } else {
+                                    "Дождитесь окончания текущей загрузки"
+                                },
+                                fontSize = 12.sp,
+                                color = NeonTokens.TextSecondary
+                            )
+                        }
+                        if (duplicateTask.isCompleted) {
+                            TextButton(
+                                onClick = { onOpenExisting(duplicateTask) },
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = neon.secondaryAccent
+                                )
+                            ) {
+                                Text("Открыть", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
 
             NeonGlassCard(
                 shape = RoundedCornerShape(18.dp),
@@ -773,18 +906,77 @@ fun ClipboardPromptSheet(
             }
 
             Button(
-                onClick = onConfirmDownload,
+                onClick = {
+                    if (duplicateTask != null) {
+                        showDuplicateConfirm = true
+                    } else {
+                        onConfirmDownload()
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = neon.primaryAccent,
-                    contentColor = Color(0xFF03141F)
+                    containerColor = if (duplicateTask != null) NeonTokens.Red else neon.primaryAccent,
+                    contentColor = if (duplicateTask != null) Color.White else Color(0xFF03141F)
                 )
             ) {
-                Text("Скачать в галерею", fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (duplicateTask != null) "Скачать повторно" else "Скачать в галерею",
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
+    }
+
+    if (showDuplicateConfirm && duplicateTask != null) {
+        AlertDialog(
+            onDismissRequest = { showDuplicateConfirm = false },
+            containerColor = NeonTokens.GlassSheet,
+            titleContentColor = NeonTokens.TextPrimary,
+            textContentColor = NeonTokens.TextSecondary,
+            title = { Text("Повторная загрузка") },
+            text = {
+                Text(
+                    text = if (duplicateTask.isCompleted) {
+                        "Видео «${duplicateTask.title}» уже есть в галерее (${duplicateTask.quality.label}). Всё равно скачать ещё одну копию?"
+                    } else {
+                        "Видео «${duplicateTask.title}» уже загружается прямо сейчас. Запустить ещё одну загрузку?"
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDuplicateConfirm = false
+                        onConfirmDownload()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NeonTokens.Red,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Скачать ещё раз")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDuplicateConfirm = false
+                        if (duplicateTask.isCompleted) {
+                            onOpenExisting(duplicateTask)
+                        } else {
+                            onDismiss()
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (duplicateTask.isCompleted) "Открыть готовое" else "Отмена",
+                        color = neon.primaryAccent
+                    )
+                }
+            }
+        )
     }
 }

@@ -14,12 +14,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,9 +50,11 @@ import com.clipvault.app.ui.theme.ThemeSeed
 fun GalleryScreen(
     tasks: List<DownloadTaskUi>,
     modifier: Modifier = Modifier,
-    onOpenPlayer: (DownloadTaskUi) -> Unit
+    onOpenPlayer: (DownloadTaskUi) -> Unit,
+    onDeleteTask: (DownloadTaskUi) -> Unit = {}
 ) {
     val neon = LocalNeonPalette.current
+    var deleteConfirmTask by remember { mutableStateOf<DownloadTaskUi?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -155,7 +161,7 @@ fun GalleryScreen(
                         shape = RoundedCornerShape(14.dp),
                         color = neon.secondaryAccent.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.62f)),
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -165,9 +171,56 @@ fun GalleryScreen(
                             )
                         }
                     }
+                    Surface(
+                        onClick = { deleteConfirmTask = item },
+                        shape = RoundedCornerShape(14.dp),
+                        color = NeonTokens.Red.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.55f)),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = "Удалить",
+                                tint = NeonTokens.Red
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    deleteConfirmTask?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteConfirmTask = null },
+            containerColor = NeonTokens.GlassSheet,
+            titleContentColor = NeonTokens.TextPrimary,
+            textContentColor = NeonTokens.TextSecondary,
+            title = { Text("Удалить видео?") },
+            text = {
+                Text("«${target.title}» будет удалено из приложения и из галереи устройства.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deleteConfirmTask = null
+                        onDeleteTask(target)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NeonTokens.Red,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Удалить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteConfirmTask = null }) {
+                    Text("Отмена", color = NeonTokens.TextSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -175,11 +228,13 @@ fun GalleryScreen(
 @Composable
 fun InAppVideoPlayerSheet(
     task: DownloadTaskUi,
+    onDeleteTask: (DownloadTaskUi) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val neon = LocalNeonPalette.current
+    var showDeleteConfirm by remember(task.id) { mutableStateOf(false) }
 
     val exoPlayer = remember(task.galleryUri) {
         ExoPlayer.Builder(context).build().apply {
@@ -332,7 +387,56 @@ fun InAppVideoPlayerSheet(
                     Text("Открыть в системной галерее", fontWeight = FontWeight.SemiBold)
                 }
             }
+
+            OutlinedButton(
+                onClick = { showDeleteConfirm = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.65f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = NeonTokens.Red.copy(alpha = 0.14f),
+                    contentColor = NeonTokens.Red
+                )
+            ) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Удалить видео из галереи", fontWeight = FontWeight.SemiBold)
+            }
         }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            containerColor = NeonTokens.GlassSheet,
+            titleContentColor = NeonTokens.TextPrimary,
+            textContentColor = NeonTokens.TextSecondary,
+            title = { Text("Удалить видео?") },
+            text = {
+                Text("«${task.title}» будет удалено из приложения и из системной галереи.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteTask(task)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NeonTokens.Red,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Удалить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Отмена", color = NeonTokens.TextSecondary)
+                }
+            }
+        )
     }
 }
 

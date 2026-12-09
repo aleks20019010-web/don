@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -61,6 +62,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ -> }
 
+    private val deletePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.onDeletePermissionResult(result.resultCode == RESULT_OK)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -79,6 +86,11 @@ class MainActivity : ComponentActivity() {
                 val msg = state.clipboardNotice ?: return@LaunchedEffect
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 viewModel.clearClipboardNotice()
+            }
+
+            LaunchedEffect(state.pendingDeleteIntentSender) {
+                val sender = state.pendingDeleteIntentSender ?: return@LaunchedEffect
+                deletePermissionLauncher.launch(IntentSenderRequest.Builder(sender).build())
             }
 
             ClipVaultTheme(seed = state.themeSeed) {
@@ -175,12 +187,14 @@ class MainActivity : ComponentActivity() {
                                 onInspectClick = viewModel::inspectManualUrl,
                                 onCheckClipboard = viewModel::checkClipboardManually,
                                 onOpenPlayer = viewModel::openPlayer,
-                                onRetryTask = viewModel::retryTask
+                                onRetryTask = viewModel::retryTask,
+                                onDeleteTask = viewModel::deleteTask
                             )
                             1 -> GalleryScreen(
                                 tasks = state.tasks.filter { it.isCompleted },
                                 modifier = Modifier.padding(innerPadding),
-                                onOpenPlayer = viewModel::openPlayer
+                                onOpenPlayer = viewModel::openPlayer,
+                                onDeleteTask = viewModel::deleteTask
                             )
                             else -> SettingsScreen(
                                 state = state,
@@ -195,8 +209,10 @@ class MainActivity : ComponentActivity() {
                                 link = detectedLink,
                                 metadata = state.clipboardMetadata,
                                 isLoading = state.isLoadingMetadata,
+                                duplicateTask = state.duplicateMatchTask,
                                 selectedQuality = state.selectedQuality,
                                 onSelectQuality = viewModel::selectQuality,
+                                onOpenExisting = viewModel::openDuplicateInPlayer,
                                 onConfirmDownload = viewModel::startDownloadFromPrompt,
                                 onDismiss = viewModel::dismissClipboardPrompt
                             )
@@ -205,6 +221,7 @@ class MainActivity : ComponentActivity() {
                         state.activePlayerTask?.let { playerTask ->
                             InAppVideoPlayerSheet(
                                 task = playerTask,
+                                onDeleteTask = viewModel::deleteTask,
                                 onDismiss = viewModel::closePlayer
                             )
                         }

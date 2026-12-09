@@ -1664,8 +1664,10 @@ class VideoExtractorRepository(
     summary: 'Запись MP4/M4A в MediaStore (Movies/ClipVault) с флагом IS_PENDING для мгновенного отображения в Галерее.',
     content: `package com.clipvault.app.data
 
+import android.app.RecoverableSecurityException
 import android.content.ContentValues
 import android.content.Context
+import android.content.IntentSender
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -1673,7 +1675,62 @@ import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
 
+sealed interface DeleteMediaResult {
+    data object Deleted : DeleteMediaResult
+    data class NeedsPermission(val intentSender: IntentSender) : DeleteMediaResult
+    data object Failed : DeleteMediaResult
+}
+
 class GalleryMediaSaver(private val context: Context) {
+
+    fun exists(uri: Uri): Boolean {
+        return when (uri.scheme) {
+            "file" -> uri.path?.let { File(it).exists() } ?: false
+            "content" -> runCatching {
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    null,
+                    null,
+                    null
+                )?.use { cursor -> cursor.moveToFirst() } ?: false
+            }.getOrDefault(false)
+            else -> false
+        }
+    }
+
+    fun deleteFromGallery(uri: Uri): DeleteMediaResult {
+        return try {
+            when (uri.scheme) {
+                "file" -> {
+                    val file = uri.path?.let { File(it) }
+                    if (file != null && file.exists()) {
+                        file.delete()
+                    }
+                    DeleteMediaResult.Deleted
+                }
+                "content" -> {
+                    val deletedRows = context.contentResolver.delete(uri, null, null)
+                    if (deletedRows > 0 || !exists(uri)) {
+                        DeleteMediaResult.Deleted
+                    } else {
+                        DeleteMediaResult.Failed
+                    }
+                }
+                else -> DeleteMediaResult.Deleted
+            }
+        } catch (security: SecurityException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                security is RecoverableSecurityException
+            ) {
+                DeleteMediaResult.NeedsPermission(security.userAction.actionIntent.intentSender)
+            } else {
+                DeleteMediaResult.Failed
+            }
+        } catch (_: Throwable) {
+            DeleteMediaResult.Failed
+        }
+    }
 
     fun saveToPublicGallery(
         sourceFile: File,
@@ -1821,13 +1878,16 @@ class DownloadForegroundService : Service() {
     content: `package com.clipvault.app.ui
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
 import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipvault.app.data.ClipboardInspectResult
 import com.clipvault.app.data.ClipboardLinkMonitor
+import com.clipvault.app.data.DeleteMediaResult
 import com.clipvault.app.data.DetectedVideoLink
 import com.clipvault.app.data.DownloadForegroundService
 import com.clipvault.app.data.GalleryMediaSaver
@@ -1836,11 +1896,17 @@ import com.clipvault.app.data.VideoMetadata
 import com.clipvault.app.data.VideoPlatform
 import com.clipvault.app.data.VideoQuality
 import com.clipvault.app.ui.theme.ThemeSeed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.UUID
 
 data class DownloadTaskUi(
@@ -1861,17 +1927,34 @@ data class DownloadTaskUi(
     val sourceLink: DetectedVideoLink? = null
 )
 
+@Serializable
+private data class PersistedTaskRecord(
+    val id: String,
+    val title: String,
+    val author: String,
+    val description: String,
+    val platformName: String,
+    val qualityId: String,
+    val galleryUriString: String?,
+    val thumbnailUrl: String?,
+    val rawUrl: String?,
+    val canonicalUrl: String?,
+    val videoId: String?
+)
+
 data class MainUiState(
     val inputUrl: String = "",
     val clipboardPromptLink: DetectedVideoLink? = null,
     val clipboardMetadata: VideoMetadata? = null,
     val isLoadingMetadata: Boolean = false,
+    val duplicateMatchTask: DownloadTaskUi? = null,
     val selectedQuality: VideoQuality = VideoQuality.FHD_1080,
     val autoDetectClipboard: Boolean = true,
     val themeSeed: ThemeSeed = ThemeSeed.NEON_TRIAD,
     val tasks: List<DownloadTaskUi> = emptyList(),
     val activePlayerTask: DownloadTaskUi? = null,
-    val clipboardNotice: String? = null
+    val clipboardNotice: String? = null,
+    val pendingDeleteIntentSender: IntentSender? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -1879,9 +1962,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val clipboardMonitor = ClipboardLinkMonitor(application)
     private val gallerySaver = GalleryMediaSaver(application)
     private val repository = VideoExtractorRepository(application, gallerySaver)
+    private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val historyJson = Json { ignoreUnknownKeys = true }
+
+    private val activeJobs = mutableMapOf<String, Job>()
+    private var pendingPermissionDeleteTask: DownloadTaskUi? = null
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    init {
+        loadPersistedHistory()
+    }
 
     fun onUrlInputChange(value: String) {
         _uiState.update { it.copy(inputUrl = value) }
@@ -1939,7 +2031,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissClipboardPrompt() {
         _uiState.update {
-            it.copy(clipboardPromptLink = null, clipboardMetadata = null, isLoadingMetadata = false)
+            it.copy(
+                clipboardPromptLink = null,
+                clipboardMetadata = null,
+                isLoadingMetadata = false,
+                duplicateMatchTask = null
+            )
         }
     }
 
@@ -1963,20 +2060,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(themeSeed = seed) }
     }
 
-    private fun presentDownloadPrompt(link: DetectedVideoLink) {
-        _uiState.update {
-            it.copy(
-                clipboardPromptLink = link,
-                clipboardMetadata = null,
-                isLoadingMetadata = true
-            )
+    private fun findDuplicateMatch(link: DetectedVideoLink): DownloadTaskUi? {
+        return _uiState.value.tasks.firstOrNull { task ->
+            if (task.error != null) return@firstOrNull false
+            val existing = task.sourceLink ?: return@firstOrNull false
+            val sameId = existing.platform == link.platform && existing.videoId == link.videoId
+            val sameUrl = existing.canonicalUrl == link.canonicalUrl
+            if (!sameId && !sameUrl) return@firstOrNull false
+            if (task.isCompleted && task.galleryUri != null) {
+                gallerySaver.exists(task.galleryUri)
+            } else {
+                !task.isCompleted
+            }
         }
+    }
+
+    private fun presentDownloadPrompt(link: DetectedVideoLink) {
         viewModelScope.launch {
+            val duplicate = withContext(Dispatchers.IO) { findDuplicateMatch(link) }
+            _uiState.update {
+                it.copy(
+                    clipboardPromptLink = link,
+                    clipboardMetadata = null,
+                    isLoadingMetadata = true,
+                    duplicateMatchTask = duplicate
+                )
+            }
             val meta = runCatching { repository.fetchMetadata(link) }.getOrNull()
             _uiState.update {
                 it.copy(clipboardMetadata = meta, isLoadingMetadata = false)
             }
         }
+    }
+
+    fun openDuplicateInPlayer(task: DownloadTaskUi) {
+        dismissClipboardPrompt()
+        openPlayer(task)
     }
 
     fun startDownloadFromPrompt() {
@@ -2018,6 +2137,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     )
                 }
+                persistCompletedHistory()
             }
         }
 
@@ -2044,13 +2164,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchDownloadTask(task.id, link, task.quality, task.title)
     }
 
+    fun deleteTask(task: DownloadTaskUi) {
+        activeJobs.remove(task.id)?.cancel()
+
+        viewModelScope.launch {
+            val uri = task.galleryUri
+            if (uri != null) {
+                val deleteResult = withContext(Dispatchers.IO) {
+                    gallerySaver.deleteFromGallery(uri)
+                }
+                when (deleteResult) {
+                    is DeleteMediaResult.NeedsPermission -> {
+                        pendingPermissionDeleteTask = task
+                        _uiState.update {
+                            it.copy(pendingDeleteIntentSender = deleteResult.intentSender)
+                        }
+                        return@launch
+                    }
+                    DeleteMediaResult.Deleted -> {
+                        removeTaskFromState(task.id, "Видео удалено из приложения и галереи")
+                    }
+                    DeleteMediaResult.Failed -> {
+                        removeTaskFromState(task.id, "Удалено из списка приложения")
+                    }
+                }
+            } else {
+                removeTaskFromState(task.id, "Запись удалена")
+            }
+        }
+    }
+
+    fun onDeletePermissionResult(granted: Boolean) {
+        val task = pendingPermissionDeleteTask
+        pendingPermissionDeleteTask = null
+        _uiState.update { it.copy(pendingDeleteIntentSender = null) }
+
+        if (task == null) return
+        if (granted) {
+            removeTaskFromState(task.id, "Видео удалено из галереи")
+        } else {
+            _uiState.update { it.copy(clipboardNotice = "Удаление из галереи отменено") }
+        }
+    }
+
+    private fun removeTaskFromState(taskId: String, notice: String) {
+        _uiState.update { state ->
+            state.copy(
+                tasks = state.tasks.filterNot { it.id == taskId },
+                activePlayerTask = if (state.activePlayerTask?.id == taskId) null else state.activePlayerTask,
+                clipboardNotice = notice
+            )
+        }
+        persistCompletedHistory()
+    }
+
     private fun launchDownloadTask(
         taskId: String,
         link: DetectedVideoLink,
         quality: VideoQuality,
         notificationTitle: String
     ) {
-        viewModelScope.launch {
+        val job = viewModelScope.launch {
             val app = getApplication<Application>()
             val serviceIntent = Intent(app, DownloadForegroundService::class.java).apply {
                 putExtra(DownloadForegroundService.EXTRA_TITLE, notificationTitle)
@@ -2107,6 +2281,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         )
                     }
+                    persistCompletedHistory()
                 }.onFailure { err ->
                     _uiState.update { state ->
                         state.copy(
@@ -2122,9 +2297,92 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } finally {
+                activeJobs.remove(taskId)
                 app.stopService(Intent(app, DownloadForegroundService::class.java))
             }
         }
+        activeJobs[taskId] = job
+    }
+
+    private fun loadPersistedHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = prefs.getString(KEY_HISTORY, null) ?: return@launch
+            val records = runCatching {
+                historyJson.decodeFromString<List<PersistedTaskRecord>>(raw)
+            }.getOrDefault(emptyList())
+
+            val validTasks = records.mapNotNull { rec ->
+                val uri = rec.galleryUriString?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                if (uri != null && !gallerySaver.exists(uri)) {
+                    return@mapNotNull null
+                }
+                val platform = VideoPlatform.entries.firstOrNull { it.name == rec.platformName }
+                    ?: return@mapNotNull null
+                val quality = VideoQuality.entries.firstOrNull { it.id == rec.qualityId }
+                    ?: VideoQuality.FHD_1080
+                val sourceLink = if (!rec.canonicalUrl.isNullOrBlank() && !rec.videoId.isNullOrBlank()) {
+                    DetectedVideoLink(
+                        rawUrl = rec.rawUrl ?: rec.canonicalUrl,
+                        canonicalUrl = rec.canonicalUrl,
+                        platform = platform,
+                        videoId = rec.videoId
+                    )
+                } else null
+
+                DownloadTaskUi(
+                    id = rec.id,
+                    title = rec.title,
+                    author = rec.author,
+                    description = rec.description,
+                    platform = platform,
+                    quality = quality,
+                    progress = 1f,
+                    stageLabel = "Сохранено в Movies/ClipVault",
+                    speedText = "Готово",
+                    isCompleted = true,
+                    galleryUri = uri,
+                    thumbnailUrl = rec.thumbnailUrl,
+                    sourceLink = sourceLink
+                )
+            }
+
+            if (validTasks.isNotEmpty()) {
+                _uiState.update { state ->
+                    val currentIds = state.tasks.map { it.id }.toSet()
+                    state.copy(tasks = state.tasks + validTasks.filterNot { it.id in currentIds })
+                }
+            }
+            if (validTasks.size != records.size) {
+                persistCompletedHistory()
+            }
+        }
+    }
+
+    private fun persistCompletedHistory() {
+        val completed = _uiState.value.tasks.filter { it.isCompleted }.take(80)
+        viewModelScope.launch(Dispatchers.IO) {
+            val records = completed.map { task ->
+                PersistedTaskRecord(
+                    id = task.id,
+                    title = task.title,
+                    author = task.author,
+                    description = task.description,
+                    platformName = task.platform.name,
+                    qualityId = task.quality.id,
+                    galleryUriString = task.galleryUri?.toString(),
+                    thumbnailUrl = task.thumbnailUrl,
+                    rawUrl = task.sourceLink?.rawUrl,
+                    canonicalUrl = task.sourceLink?.canonicalUrl,
+                    videoId = task.sourceLink?.videoId
+                )
+            }
+            prefs.edit().putString(KEY_HISTORY, historyJson.encodeToString(records)).apply()
+        }
+    }
+
+    private companion object {
+        const val PREFS_NAME = "clipvault_history_prefs"
+        const val KEY_HISTORY = "completed_tasks_json"
     }
 }
 `,
@@ -2147,6 +2405,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -2198,6 +2457,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ -> }
 
+    private val deletePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.onDeletePermissionResult(result.resultCode == RESULT_OK)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -2216,6 +2481,11 @@ class MainActivity : ComponentActivity() {
                 val msg = state.clipboardNotice ?: return@LaunchedEffect
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 viewModel.clearClipboardNotice()
+            }
+
+            LaunchedEffect(state.pendingDeleteIntentSender) {
+                val sender = state.pendingDeleteIntentSender ?: return@LaunchedEffect
+                deletePermissionLauncher.launch(IntentSenderRequest.Builder(sender).build())
             }
 
             ClipVaultTheme(seed = state.themeSeed) {
@@ -2312,12 +2582,14 @@ class MainActivity : ComponentActivity() {
                                 onInspectClick = viewModel::inspectManualUrl,
                                 onCheckClipboard = viewModel::checkClipboardManually,
                                 onOpenPlayer = viewModel::openPlayer,
-                                onRetryTask = viewModel::retryTask
+                                onRetryTask = viewModel::retryTask,
+                                onDeleteTask = viewModel::deleteTask
                             )
                             1 -> GalleryScreen(
                                 tasks = state.tasks.filter { it.isCompleted },
                                 modifier = Modifier.padding(innerPadding),
-                                onOpenPlayer = viewModel::openPlayer
+                                onOpenPlayer = viewModel::openPlayer,
+                                onDeleteTask = viewModel::deleteTask
                             )
                             else -> SettingsScreen(
                                 state = state,
@@ -2332,8 +2604,10 @@ class MainActivity : ComponentActivity() {
                                 link = detectedLink,
                                 metadata = state.clipboardMetadata,
                                 isLoading = state.isLoadingMetadata,
+                                duplicateTask = state.duplicateMatchTask,
                                 selectedQuality = state.selectedQuality,
                                 onSelectQuality = viewModel::selectQuality,
+                                onOpenExisting = viewModel::openDuplicateInPlayer,
                                 onConfirmDownload = viewModel::startDownloadFromPrompt,
                                 onDismiss = viewModel::dismissClipboardPrompt
                             )
@@ -2342,6 +2616,7 @@ class MainActivity : ComponentActivity() {
                         state.activePlayerTask?.let { playerTask ->
                             InAppVideoPlayerSheet(
                                 task = playerTask,
+                                onDeleteTask = viewModel::deleteTask,
                                 onDismiss = viewModel::closePlayer
                             )
                         }
@@ -2419,11 +2694,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -2462,11 +2739,13 @@ fun HomeScreen(
     onInspectClick: () -> Unit,
     onCheckClipboard: () -> Unit,
     onOpenPlayer: (DownloadTaskUi) -> Unit,
-    onRetryTask: (DownloadTaskUi) -> Unit = {}
+    onRetryTask: (DownloadTaskUi) -> Unit = {},
+    onDeleteTask: (DownloadTaskUi) -> Unit = {}
 ) {
     val taskRows = remember(state.tasks) { state.tasks.chunked(3) }
     val neon = LocalNeonPalette.current
     var inspectedErrorTask by remember { mutableStateOf<DownloadTaskUi?>(null) }
+    var deleteConfirmTask by remember { mutableStateOf<DownloadTaskUi?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -2618,7 +2897,14 @@ fun HomeScreen(
                             task = task,
                             modifier = Modifier.weight(1f),
                             onOpenPlayer = onOpenPlayer,
-                            onShowError = { inspectedErrorTask = it }
+                            onShowError = { inspectedErrorTask = it },
+                            onRequestDelete = { target ->
+                                if (target.isCompleted) {
+                                    deleteConfirmTask = target
+                                } else {
+                                    onDeleteTask(target)
+                                }
+                            }
                         )
                     }
                     repeat(3 - rowTasks.size) {
@@ -2669,8 +2955,48 @@ fun HomeScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { inspectedErrorTask = null }) {
-                    Text("Закрыть", color = NeonTokens.TextSecondary)
+                TextButton(
+                    onClick = {
+                        inspectedErrorTask = null
+                        onDeleteTask(failedTask)
+                    }
+                ) {
+                    Text("Удалить", color = NeonTokens.Red)
+                }
+            }
+        )
+    }
+
+    deleteConfirmTask?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteConfirmTask = null },
+            containerColor = NeonTokens.GlassSheet,
+            titleContentColor = NeonTokens.TextPrimary,
+            textContentColor = NeonTokens.TextSecondary,
+            title = { Text("Удалить видео?") },
+            text = {
+                Text(
+                    text = "«\${target.title}» будет удалено из приложения и из галереи устройства.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deleteConfirmTask = null
+                        onDeleteTask(target)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NeonTokens.Red,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Удалить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteConfirmTask = null }) {
+                    Text("Отмена", color = NeonTokens.TextSecondary)
                 }
             }
         )
@@ -2682,7 +3008,8 @@ private fun DownloadGridCard(
     task: DownloadTaskUi,
     modifier: Modifier = Modifier,
     onOpenPlayer: (DownloadTaskUi) -> Unit,
-    onShowError: (DownloadTaskUi) -> Unit
+    onShowError: (DownloadTaskUi) -> Unit,
+    onRequestDelete: (DownloadTaskUi) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -2793,6 +3120,28 @@ private fun DownloadGridCard(
                             contentDescription = "Смотреть",
                             tint = NeonTokens.TextPrimary,
                             modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (task.isCompleted || task.error != null) {
+                Surface(
+                    onClick = { onRequestDelete(task) },
+                    shape = CircleShape,
+                    color = Color(0xBA091022),
+                    border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(24.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Удалить",
+                            tint = NeonTokens.Red,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
@@ -2995,14 +3344,17 @@ fun ClipboardPromptSheet(
     link: DetectedVideoLink,
     metadata: VideoMetadata?,
     isLoading: Boolean,
+    duplicateTask: DownloadTaskUi?,
     selectedQuality: VideoQuality,
     onSelectQuality: (VideoQuality) -> Unit,
+    onOpenExisting: (DownloadTaskUi) -> Unit,
     onConfirmDownload: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val neon = LocalNeonPalette.current
+    var showDuplicateConfirm by remember(link.canonicalUrl) { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -3034,6 +3386,62 @@ fun ClipboardPromptSheet(
                 style = MaterialTheme.typography.titleLarge,
                 color = NeonTokens.TextPrimary
             )
+
+            if (duplicateTask != null) {
+                NeonGlassCard(
+                    shape = RoundedCornerShape(16.dp),
+                    borderColors = listOf(
+                        NeonTokens.Red.copy(alpha = 0.85f),
+                        Color(0xFFFFB703).copy(alpha = 0.70f)
+                    ),
+                    glassAlpha = 0.88f
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = Color(0xFFFFB703),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (duplicateTask.isCompleted) {
+                                    "Это видео уже скачано (\${duplicateTask.quality.label})"
+                                } else {
+                                    "Это видео уже загружается сейчас"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFFFFD166)
+                            )
+                            Text(
+                                text = if (duplicateTask.isCompleted) {
+                                    "Вы можете сразу открыть его или скачать повторно"
+                                } else {
+                                    "Дождитесь окончания текущей загрузки"
+                                },
+                                fontSize = 12.sp,
+                                color = NeonTokens.TextSecondary
+                            )
+                        }
+                        if (duplicateTask.isCompleted) {
+                            TextButton(
+                                onClick = { onOpenExisting(duplicateTask) },
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = neon.secondaryAccent
+                                )
+                            ) {
+                                Text("Открыть", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
 
             NeonGlassCard(
                 shape = RoundedCornerShape(18.dp),
@@ -3173,19 +3581,78 @@ fun ClipboardPromptSheet(
             }
 
             Button(
-                onClick = onConfirmDownload,
+                onClick = {
+                    if (duplicateTask != null) {
+                        showDuplicateConfirm = true
+                    } else {
+                        onConfirmDownload()
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = neon.primaryAccent,
-                    contentColor = Color(0xFF03141F)
+                    containerColor = if (duplicateTask != null) NeonTokens.Red else neon.primaryAccent,
+                    contentColor = if (duplicateTask != null) Color.White else Color(0xFF03141F)
                 )
             ) {
-                Text("Скачать в галерею", fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (duplicateTask != null) "Скачать повторно" else "Скачать в галерею",
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
+    }
+
+    if (showDuplicateConfirm && duplicateTask != null) {
+        AlertDialog(
+            onDismissRequest = { showDuplicateConfirm = false },
+            containerColor = NeonTokens.GlassSheet,
+            titleContentColor = NeonTokens.TextPrimary,
+            textContentColor = NeonTokens.TextSecondary,
+            title = { Text("Повторная загрузка") },
+            text = {
+                Text(
+                    text = if (duplicateTask.isCompleted) {
+                        "Видео «\${duplicateTask.title}» уже есть в галерее (\${duplicateTask.quality.label}). Всё равно скачать ещё одну копию?"
+                    } else {
+                        "Видео «\${duplicateTask.title}» уже загружается прямо сейчас. Запустить ещё одну загрузку?"
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDuplicateConfirm = false
+                        onConfirmDownload()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NeonTokens.Red,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Скачать ещё раз")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDuplicateConfirm = false
+                        if (duplicateTask.isCompleted) {
+                            onOpenExisting(duplicateTask)
+                        } else {
+                            onDismiss()
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (duplicateTask.isCompleted) "Открыть готовое" else "Отмена",
+                        color = neon.primaryAccent
+                    )
+                }
+            }
+        )
     }
 }
 `,
@@ -3212,12 +3679,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -3244,9 +3715,11 @@ import com.clipvault.app.ui.theme.ThemeSeed
 fun GalleryScreen(
     tasks: List<DownloadTaskUi>,
     modifier: Modifier = Modifier,
-    onOpenPlayer: (DownloadTaskUi) -> Unit
+    onOpenPlayer: (DownloadTaskUi) -> Unit,
+    onDeleteTask: (DownloadTaskUi) -> Unit = {}
 ) {
     val neon = LocalNeonPalette.current
+    var deleteConfirmTask by remember { mutableStateOf<DownloadTaskUi?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -3353,7 +3826,7 @@ fun GalleryScreen(
                         shape = RoundedCornerShape(14.dp),
                         color = neon.secondaryAccent.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.62f)),
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -3363,9 +3836,56 @@ fun GalleryScreen(
                             )
                         }
                     }
+                    Surface(
+                        onClick = { deleteConfirmTask = item },
+                        shape = RoundedCornerShape(14.dp),
+                        color = NeonTokens.Red.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.55f)),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = "Удалить",
+                                tint = NeonTokens.Red
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    deleteConfirmTask?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteConfirmTask = null },
+            containerColor = NeonTokens.GlassSheet,
+            titleContentColor = NeonTokens.TextPrimary,
+            textContentColor = NeonTokens.TextSecondary,
+            title = { Text("Удалить видео?") },
+            text = {
+                Text("«\${target.title}» будет удалено из приложения и из галереи устройства.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deleteConfirmTask = null
+                        onDeleteTask(target)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NeonTokens.Red,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Удалить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteConfirmTask = null }) {
+                    Text("Отмена", color = NeonTokens.TextSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -3373,11 +3893,13 @@ fun GalleryScreen(
 @Composable
 fun InAppVideoPlayerSheet(
     task: DownloadTaskUi,
+    onDeleteTask: (DownloadTaskUi) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val neon = LocalNeonPalette.current
+    var showDeleteConfirm by remember(task.id) { mutableStateOf(false) }
 
     val exoPlayer = remember(task.galleryUri) {
         ExoPlayer.Builder(context).build().apply {
@@ -3530,7 +4052,56 @@ fun InAppVideoPlayerSheet(
                     Text("Открыть в системной галерее", fontWeight = FontWeight.SemiBold)
                 }
             }
+
+            OutlinedButton(
+                onClick = { showDeleteConfirm = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.65f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = NeonTokens.Red.copy(alpha = 0.14f),
+                    contentColor = NeonTokens.Red
+                )
+            ) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Удалить видео из галереи", fontWeight = FontWeight.SemiBold)
+            }
         }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            containerColor = NeonTokens.GlassSheet,
+            titleContentColor = NeonTokens.TextPrimary,
+            textContentColor = NeonTokens.TextSecondary,
+            title = { Text("Удалить видео?") },
+            text = {
+                Text("«\${task.title}» будет удалено из приложения и из системной галереи.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteTask(task)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NeonTokens.Red,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Удалить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Отмена", color = NeonTokens.TextSecondary)
+                }
+            }
+        )
     }
 }
 
