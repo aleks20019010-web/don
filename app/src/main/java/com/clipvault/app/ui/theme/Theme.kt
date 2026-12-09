@@ -2,7 +2,6 @@ package com.clipvault.app.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -21,7 +20,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -31,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 
 object NeonTokens {
     val DeepSpace = Color(0xFF050813)
@@ -232,61 +231,20 @@ fun NeonGlassBackdrop(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val palette = LocalNeonPalette.current
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(NeonTokens.DeepSpace)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            // Top-left bright cyan/blue neon aura
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        palette.primaryAccent.copy(alpha = 0.26f),
-                        palette.primaryAccent.copy(alpha = 0.08f),
-                        Color.Transparent
-                    ),
-                    center = Offset(w * 0.12f, h * 0.10f),
-                    radius = w * 0.85f
-                ),
-                radius = w * 0.85f,
-                center = Offset(w * 0.12f, h * 0.10f)
-            )
-
-            // Center-right neon green aura
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        palette.secondaryAccent.copy(alpha = 0.20f),
-                        palette.secondaryAccent.copy(alpha = 0.06f),
-                        Color.Transparent
-                    ),
-                    center = Offset(w * 0.92f, h * 0.44f),
-                    radius = w * 0.78f
-                ),
-                radius = w * 0.78f,
-                center = Offset(w * 0.92f, h * 0.44f)
-            )
-
-            // Bottom-left vibrant neon red aura
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        palette.dangerAccent.copy(alpha = 0.22f),
-                        palette.dangerAccent.copy(alpha = 0.06f),
-                        Color.Transparent
-                    ),
-                    center = Offset(w * 0.18f, h * 0.86f),
-                    radius = w * 0.80f
-                ),
-                radius = w * 0.80f,
-                center = Offset(w * 0.18f, h * 0.86f)
-            )
-        }
+        AndroidView(
+            factory = { ctx -> LiquidWaveBackgroundView(ctx) },
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x47050813))
+        )
         content()
     }
 }

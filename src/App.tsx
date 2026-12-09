@@ -10,6 +10,7 @@ import { KotlinExplorer } from './components/KotlinExplorer';
 import { ClipVaultSvgIcon } from './components/AppIconBadge';
 import { KOTLIN_PROJECT_FILES } from './data/kotlinProject';
 import { createZipBlob } from './utils/zipBuilder';
+import { LiquidWaveCanvas } from './components/LiquidWaveCanvas';
 
 const SAMPLE_CLIPBOARD_LINKS = [
   {
@@ -80,20 +81,10 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen bg-[#050813] text-[#F3F7FF] overflow-x-clip">
-      {/* Ambient Atmospheric Neon Backdrop Blooms */}
+      {/* Animated Liquid Wave Shader Backdrop */}
       <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
-        <div
-          className="absolute -top-40 -left-24 w-[560px] h-[560px] rounded-full blur-[130px] opacity-25"
-          style={{ backgroundColor: '#00E5FF' }}
-        />
-        <div
-          className="absolute top-1/3 -right-32 w-[520px] h-[520px] rounded-full blur-[140px] opacity-20"
-          style={{ backgroundColor: '#00FF9D' }}
-        />
-        <div
-          className="absolute -bottom-36 left-1/4 w-[540px] h-[540px] rounded-full blur-[140px] opacity-22"
-          style={{ backgroundColor: '#FF2E63' }}
-        />
+        <LiquidWaveCanvas className="w-full h-full block" intensity={0.62} />
+        <div className="absolute inset-0 bg-[#050813]/35" />
       </div>
 
       {/* Top Bar Contract: 3 zones separated by gap-8 */}

@@ -15,6 +15,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { LiquidWaveCanvas } from './LiquidWaveCanvas';
 
 export type MaterialSeedId = 'triad' | 'cyan' | 'emerald' | 'crimson';
 
@@ -534,20 +535,10 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
           '0 0 0 1px rgba(0, 229, 255, 0.25), 0 28px 64px -16px rgba(0, 0, 0, 0.85), 0 0 48px -18px rgba(0, 229, 255, 0.28)',
       }}
     >
-      {/* Ambient Neon Glass Light Orbs inside Phone Canvas */}
+      {/* Animated AGSL-matched Liquid Wave Shader Backdrop */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-        <div
-          className="absolute -top-14 -left-12 w-56 h-56 rounded-full blur-[54px] opacity-30"
-          style={{ backgroundColor: palette.primary }}
-        />
-        <div
-          className="absolute top-1/3 -right-14 w-52 h-52 rounded-full blur-[58px] opacity-24"
-          style={{ backgroundColor: palette.secondary }}
-        />
-        <div
-          className="absolute bottom-8 -left-10 w-52 h-52 rounded-full blur-[56px] opacity-24"
-          style={{ backgroundColor: palette.danger }}
-        />
+        <LiquidWaveCanvas className="w-full h-full block" intensity={0.95} />
+        <div className="absolute inset-0 bg-[#050813]/22" />
       </div>
 
       {/* Android Status Bar */}
