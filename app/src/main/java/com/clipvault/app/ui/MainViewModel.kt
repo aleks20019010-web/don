@@ -37,7 +37,8 @@ data class DownloadTaskUi(
     val isCompleted: Boolean = false,
     val error: String? = null,
     val galleryUri: Uri? = null,
-    val thumbnailUrl: String? = null
+    val thumbnailUrl: String? = null,
+    val sourceLink: DetectedVideoLink? = null
 )
 
 data class MainUiState(
@@ -174,7 +175,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             description = meta?.description ?: link.canonicalUrl,
             platform = link.platform,
             quality = quality,
-            thumbnailUrl = initialThumb
+            thumbnailUrl = initialThumb,
+            sourceLink = link
         )
 
         _uiState.update { it.copy(tasks = listOf(task) + it.tasks, inputUrl = "") }
@@ -199,29 +201,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        launchDownloadTask(task.id, link, quality, task.title)
+    }
+
+    fun retryTask(task: DownloadTaskUi) {
+        val link = task.sourceLink ?: return
+        _uiState.update { state ->
+            state.copy(
+                tasks = state.tasks.map { item ->
+                    if (item.id == task.id) {
+                        item.copy(
+                            progress = 0f,
+                            error = null,
+                            isCompleted = false,
+                            stageLabel = "Повторная попытка...",
+                            speedText = "Старт"
+                        )
+                    } else item
+                }
+            )
+        }
+        launchDownloadTask(task.id, link, task.quality, task.title)
+    }
+
+    private fun launchDownloadTask(
+        taskId: String,
+        link: DetectedVideoLink,
+        quality: VideoQuality,
+        notificationTitle: String
+    ) {
         viewModelScope.launch {
             val app = getApplication<Application>()
             val serviceIntent = Intent(app, DownloadForegroundService::class.java).apply {
-                putExtra(DownloadForegroundService.EXTRA_TITLE, task.title)
+                putExtra(DownloadForegroundService.EXTRA_TITLE, notificationTitle)
                 putExtra(DownloadForegroundService.EXTRA_PROGRESS, 0)
             }
             runCatching { ContextCompat.startForegroundService(app, serviceIntent) }
+            var lastNotifiedPercent = -1
 
             try {
                 val result = repository.downloadAndSaveToGallery(link, quality) { update ->
                     val percent = (update.progress * 100).toInt().coerceIn(0, 100)
-                    runCatching {
-                        app.startService(
-                            Intent(app, DownloadForegroundService::class.java).apply {
-                                putExtra(DownloadForegroundService.EXTRA_TITLE, task.title)
-                                putExtra(DownloadForegroundService.EXTRA_PROGRESS, percent)
-                            }
-                        )
+                    if (percent - lastNotifiedPercent >= 3 || percent >= 99) {
+                        lastNotifiedPercent = percent
+                        runCatching {
+                            app.startService(
+                                Intent(app, DownloadForegroundService::class.java).apply {
+                                    putExtra(DownloadForegroundService.EXTRA_TITLE, notificationTitle)
+                                    putExtra(DownloadForegroundService.EXTRA_PROGRESS, percent)
+                                }
+                            )
+                        }
                     }
                     _uiState.update { state ->
                         state.copy(
                             tasks = state.tasks.map { item ->
-                                if (item.id == task.id) {
+                                if (item.id == taskId) {
                                     item.copy(
                                         progress = update.progress,
                                         stageLabel = update.stageLabel,
@@ -238,10 +273,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { state ->
                         state.copy(
                             tasks = state.tasks.map { item ->
-                                if (item.id == task.id) {
+                                if (item.id == taskId) {
                                     item.copy(
                                         progress = 1f,
                                         isCompleted = true,
+                                        error = null,
                                         stageLabel = "Сохранено в Movies/ClipVault",
                                         speedText = "Готово",
                                         etaText = "",
@@ -255,7 +291,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { state ->
                         state.copy(
                             tasks = state.tasks.map { item ->
-                                if (item.id == task.id) {
+                                if (item.id == taskId) {
                                     item.copy(
                                         error = err.localizedMessage ?: "Ошибка загрузки",
                                         stageLabel = "Сбой загрузки"

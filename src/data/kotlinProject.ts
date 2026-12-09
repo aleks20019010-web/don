@@ -650,6 +650,7 @@ dependencies {
     content: `package com.clipvault.app
 
 import android.app.Application
+import android.content.Context
 import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -657,6 +658,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 class ClipVaultApp : Application() {
 
@@ -665,16 +669,80 @@ class ClipVaultApp : Application() {
     override fun onCreate() {
         super.onCreate()
         appScope.launch {
-            runCatching {
-                YoutubeDL.getInstance().init(this@ClipVaultApp)
-                FFmpeg.getInstance().init(this@ClipVaultApp)
-                // Фоновое обновление правил извлечения для YouTube/Instagram/Rutube
-                YoutubeDL.getInstance().updateYoutubeDL(
-                    this@ClipVaultApp,
-                    YoutubeDL.UpdateChannel.STABLE
-                )
-            }.onFailure { err ->
-                Log.e("ClipVaultApp", "Extractor initialization failed", err)
+            ensureInitialized(this@ClipVaultApp, tryUpdate = true)
+        }
+    }
+
+    companion object {
+        private val initMutex = Mutex()
+        private val updateMutex = Mutex()
+
+        @Volatile
+        private var initialized = false
+
+        @Volatile
+        private var updateAttempted = false
+
+        suspend fun ensureInitialized(context: Context, tryUpdate: Boolean = false) {
+            val appCtx = context.applicationContext
+            if (!initialized) {
+                initMutex.withLock {
+                    if (!initialized) {
+                        YoutubeDL.getInstance().init(appCtx)
+                        FFmpeg.getInstance().init(appCtx)
+                        initialized = true
+                    }
+                }
+            }
+
+            if (tryUpdate && !updateAttempted) {
+                updateMutex.withLock {
+                    if (!updateAttempted) {
+                        updateAttempted = true
+                        withTimeoutOrNull(10_000L) {
+                            runCatching {
+                                YoutubeDL.getInstance().updateYoutubeDL(
+                                    appCtx,
+                                    YoutubeDL.UpdateChannel.NIGHTLY
+                                )
+                            }.onFailure {
+                                runCatching {
+                                    YoutubeDL.getInstance().updateYoutubeDL(
+                                        appCtx,
+                                        YoutubeDL.UpdateChannel.STABLE
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (updateMutex.isLocked) {
+                // Ждём завершения обновления бинарника yt-dlp, чтобы не получить гонку при запуске execute()
+                updateMutex.withLock { }
+            }
+        }
+
+        suspend fun forceUpdateExtractor(context: Context): Boolean {
+            ensureInitialized(context, tryUpdate = false)
+            val appCtx = context.applicationContext
+            return updateMutex.withLock {
+                withTimeoutOrNull(15_000L) {
+                    runCatching {
+                        YoutubeDL.getInstance().updateYoutubeDL(
+                            appCtx,
+                            YoutubeDL.UpdateChannel.NIGHTLY
+                        )
+                        true
+                    }.getOrElse {
+                        runCatching {
+                            YoutubeDL.getInstance().updateYoutubeDL(
+                                appCtx,
+                                YoutubeDL.UpdateChannel.STABLE
+                            )
+                            true
+                        }.getOrDefault(false)
+                    }
+                } ?: false
             }
         }
     }
@@ -1227,6 +1295,7 @@ class ClipboardLinkMonitor(private val context: Context) {
 
 import android.content.Context
 import android.net.Uri
+import com.clipvault.app.ClipVaultApp
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
@@ -1269,12 +1338,16 @@ class VideoExtractorRepository(
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
     private val speedRegex = Regex("""(\\d+(?:\\.\\d+)?\\s*[KMG]i?B/s)""")
 
     suspend fun fetchMetadata(link: DetectedVideoLink): VideoMetadata = withContext(Dispatchers.IO) {
+        val targetUrl = resolveTargetUrl(link)
+
         if (link.platform == VideoPlatform.RUTUBE) {
             runCatching { fetchRutubeMetadata(link.videoId) }.getOrNull()?.let { return@withContext it }
         }
@@ -1283,13 +1356,18 @@ class VideoExtractorRepository(
             "https://i.ytimg.com/vi/\${link.videoId}/hqdefault.jpg"
         } else null
 
-        val request = YoutubeDLRequest(link.canonicalUrl).apply {
-            addOption("--skip-download")
-            addOption("--no-playlist")
-        }
-        val info = runCatching { YoutubeDL.getInstance().getInfo(request) }.getOrNull()
+        val info = runCatching {
+            ClipVaultApp.ensureInitialized(context, tryUpdate = false)
+            val request = YoutubeDLRequest(targetUrl).apply {
+                addOption("--skip-download")
+                addOption("--no-playlist")
+                addOption("--no-warnings")
+            }
+            YoutubeDL.getInstance().getInfo(request)
+        }.getOrNull()
+
         val ytOEmbed = if (info == null && link.platform == VideoPlatform.YOUTUBE) {
-            runCatching { fetchYoutubeOEmbed(link.canonicalUrl) }.getOrNull()
+            runCatching { fetchYoutubeOEmbed(targetUrl) }.getOrNull()
         } else null
 
         val title = info?.title
@@ -1299,7 +1377,7 @@ class VideoExtractorRepository(
             ?: ytOEmbed?.second
             ?: link.platform.displayName
         val description = info?.description?.takeIf { it.isNotBlank() }
-            ?: "$title\\nАвтор: $author\\nИсточник: \${link.canonicalUrl}"
+            ?: "$title\\nАвтор: $author\\nИсточник: $targetUrl"
         val thumb = info?.thumbnail?.takeIf { it.isNotBlank() }
             ?: ytOEmbed?.third
             ?: youtubeFallbackThumb
@@ -1319,61 +1397,93 @@ class VideoExtractorRepository(
         onProgress: (DownloadProgressUpdate) -> Unit
     ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
-            val cacheDir = File(context.cacheDir, "clipvault_tmp").apply { mkdirs() }
-            val safePrefix = "cv_\${link.platform.name.lowercase()}_\${System.currentTimeMillis()}"
-            val outputTemplate = File(cacheDir, "$safePrefix.%(ext)s").absolutePath
-
-            val request = YoutubeDLRequest(link.canonicalUrl).apply {
-                addOption("--no-playlist")
-                addOption("--no-mtime")
-                addOption("--concurrent-fragments", "4")
-                addOption("--http-chunk-size", "10M")
-                addOption("--buffer-size", "16K")
-                addOption("-o", outputTemplate)
-
-                if (quality == VideoQuality.AUDIO_M4A) {
-                    addOption("-x")
-                    addOption("--audio-format", "m4a")
-                    addOption("--audio-quality", "0")
-                } else {
-                    val h = quality.maxHeight ?: 1080
-                    // Приоритет H.264 + AAC внутри MP4 для 100% совместимости со встроенной галереей Android
-                    addOption(
-                        "-f",
-                        "bestvideo[height<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
-                            "bestvideo[height<=$h]+bestaudio/best[height<=$h]"
-                    )
-                    addOption("--merge-output-format", "mp4")
-                    addOption("--embed-metadata")
-                }
-            }
-
             onProgress(
                 DownloadProgressUpdate(
-                    progress = 0.04f,
-                    stageLabel = "Анализ потоков \${link.platform.displayName}...",
+                    progress = 0.03f,
+                    stageLabel = "Подготовка движка...",
                     speedText = "Старт",
                     etaText = ""
                 )
             )
 
-            YoutubeDL.getInstance().execute(request, safePrefix) { progress, etaInSeconds, line ->
-                val normalized = (progress / 100f).coerceIn(0.05f, 0.94f)
-                val speed = speedRegex.find(line)?.value ?: ""
-                val eta = if (etaInSeconds > 0) "~\${etaInSeconds}с" else ""
-                val stage = if (progress >= 98f) "Сборка MP4 (FFmpeg)..." else "Загрузка видеопотока..."
+            ClipVaultApp.ensureInitialized(context, tryUpdate = false)
+            val targetUrl = resolveTargetUrl(link)
+
+            val cacheDir = File(context.cacheDir, "clipvault_tmp").apply { mkdirs() }
+            val safePrefix = "cv_\${link.platform.name.lowercase()}_\${System.currentTimeMillis()}"
+            val outputTemplate = File(cacheDir, "$safePrefix.%(ext)s").absolutePath
+
+            onProgress(
+                DownloadProgressUpdate(
+                    progress = 0.04f,
+                    stageLabel = "Анализ потоков \${link.platform.displayName}...",
+                    speedText = "Поиск...",
+                    etaText = ""
+                )
+            )
+
+            var lastErrorLine: String? = null
+            val firstAttempt = runCatching {
+                val request = buildDownloadRequest(
+                    targetUrl = targetUrl,
+                    outputTemplate = outputTemplate,
+                    quality = quality,
+                    compatibilityFallback = false
+                )
+                executeWithProgress(request, safePrefix, onProgress) { line ->
+                    if (line.contains("ERROR:", ignoreCase = true)) {
+                        lastErrorLine = line.substringAfter("ERROR:", line).trim()
+                    }
+                }
+            }
+
+            if (firstAttempt.isFailure) {
+                // Очистка возможных недокачанных временных файлов перед повторной попыткой
+                cacheDir.listFiles()
+                    ?.filter { it.name.startsWith(safePrefix) }
+                    ?.forEach { it.delete() }
+
                 onProgress(
                     DownloadProgressUpdate(
-                        progress = normalized,
-                        stageLabel = stage,
-                        speedText = speed,
-                        etaText = eta
+                        progress = 0.05f,
+                        stageLabel = "Обновление правил и повтор...",
+                        speedText = "Повтор",
+                        etaText = ""
                     )
                 )
+
+                ClipVaultApp.forceUpdateExtractor(context)
+
+                val fallbackAttempt = runCatching {
+                    val fallbackRequest = buildDownloadRequest(
+                        targetUrl = targetUrl,
+                        outputTemplate = outputTemplate,
+                        quality = quality,
+                        compatibilityFallback = true
+                    )
+                    executeWithProgress(fallbackRequest, "\${safePrefix}_fb", onProgress) { line ->
+                        if (line.contains("ERROR:", ignoreCase = true)) {
+                            lastErrorLine = line.substringAfter("ERROR:", line).trim()
+                        }
+                    }
+                }
+
+                fallbackAttempt.getOrElse { err ->
+                    val detail = lastErrorLine
+                        ?: err.localizedMessage
+                        ?: firstAttempt.exceptionOrNull()?.localizedMessage
+                        ?: "Не удалось скачать видео"
+                    throw IllegalStateException(formatReadableError(detail))
+                }
             }
 
             val downloadedFile = cacheDir.listFiles()
-                ?.firstOrNull { it.name.startsWith(safePrefix) && it.length() > 0 }
+                ?.firstOrNull {
+                    it.name.startsWith(safePrefix) &&
+                        !it.name.endsWith(".part") &&
+                        !it.name.endsWith(".ytdl") &&
+                        it.length() > 0
+                }
                 ?: error("Итоговый медиафайл не найден после обработки")
 
             onProgress(
@@ -1402,6 +1512,105 @@ class VideoExtractorRepository(
                 )
             )
             savedUri
+        }
+    }
+
+    private fun buildDownloadRequest(
+        targetUrl: String,
+        outputTemplate: String,
+        quality: VideoQuality,
+        compatibilityFallback: Boolean
+    ): YoutubeDLRequest = YoutubeDLRequest(targetUrl).apply {
+        addOption("--no-playlist")
+        addOption("--no-mtime")
+        addOption("--no-part")
+        addOption("--retries", "5")
+        addOption("--fragment-retries", "5")
+        addOption("--geo-bypass")
+        if (!compatibilityFallback) {
+            addOption("--concurrent-fragments", "4")
+            addOption("--http-chunk-size", "10M")
+            addOption("--buffer-size", "16K")
+        }
+        addOption("-o", outputTemplate)
+
+        if (quality == VideoQuality.AUDIO_M4A) {
+            addOption("-x")
+            addOption("--audio-format", "m4a")
+            addOption("--audio-quality", "0")
+        } else {
+            val h = quality.maxHeight ?: 1080
+            // Учитываем как горизонтальные (height <= h), так и вертикальные Reels/Shorts (width <= h) + общий fallback
+            val formatSpec = if (compatibilityFallback) {
+                "bestvideo+bestaudio/best"
+            } else {
+                "bestvideo[height<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
+                    "bestvideo[width<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
+                    "bestvideo[height<=$h]+bestaudio/" +
+                    "bestvideo[width<=$h]+bestaudio/" +
+                    "best[height<=$h]/best[width<=$h]/bestvideo+bestaudio/best"
+            }
+            addOption("-f", formatSpec)
+            addOption("--merge-output-format", "mp4")
+            if (!compatibilityFallback) {
+                addOption("--embed-metadata")
+            }
+        }
+    }
+
+    private fun executeWithProgress(
+        request: YoutubeDLRequest,
+        processId: String,
+        onProgress: (DownloadProgressUpdate) -> Unit,
+        onLogLine: (String) -> Unit
+    ) {
+        YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
+            onLogLine(line)
+            val normalized = (progress / 100f).coerceIn(0.05f, 0.94f)
+            val speed = speedRegex.find(line)?.value ?: ""
+            val eta = if (etaInSeconds > 0) "~\${etaInSeconds}с" else ""
+            val stage = if (progress >= 98f) "Сборка MP4 (FFmpeg)..." else "Загрузка видеопотока..."
+            onProgress(
+                DownloadProgressUpdate(
+                    progress = normalized,
+                    stageLabel = stage,
+                    speedText = speed,
+                    etaText = eta
+                )
+            )
+        }
+    }
+
+    private fun resolveTargetUrl(link: DetectedVideoLink): String {
+        if (link.platform == VideoPlatform.INSTAGRAM && link.canonicalUrl.contains("/share/")) {
+            val resolved = runCatching {
+                val req = Request.Builder()
+                    .url(link.canonicalUrl)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    resp.request.url.toString().substringBefore("?")
+                }
+            }.getOrNull()
+            if (!resolved.isNullOrBlank() && resolved.contains("instagram.com/")) {
+                return resolved
+            }
+        }
+        return link.canonicalUrl
+    }
+
+    private fun formatReadableError(raw: String): String {
+        val clean = raw.replace("com.yausername.youtubedl_android.YoutubeDLException:", "").trim()
+        return when {
+            clean.contains("Sign in to confirm", ignoreCase = true) ||
+                clean.contains("login required", ignoreCase = true) ->
+                "Видео требует авторизации на площадке"
+            clean.contains("Requested format is not available", ignoreCase = true) ->
+                "Нужное качество недоступно для этого ролика"
+            clean.contains("Unable to download webpage", ignoreCase = true) ||
+                clean.contains("Failed to resolve", ignoreCase = true) ->
+                "Нет доступа к площадке (проверьте интернет или VPN)"
+            else -> clean.take(180)
         }
     }
 
@@ -1648,7 +1857,8 @@ data class DownloadTaskUi(
     val isCompleted: Boolean = false,
     val error: String? = null,
     val galleryUri: Uri? = null,
-    val thumbnailUrl: String? = null
+    val thumbnailUrl: String? = null,
+    val sourceLink: DetectedVideoLink? = null
 )
 
 data class MainUiState(
@@ -1785,7 +1995,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             description = meta?.description ?: link.canonicalUrl,
             platform = link.platform,
             quality = quality,
-            thumbnailUrl = initialThumb
+            thumbnailUrl = initialThumb,
+            sourceLink = link
         )
 
         _uiState.update { it.copy(tasks = listOf(task) + it.tasks, inputUrl = "") }
@@ -1810,29 +2021,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        launchDownloadTask(task.id, link, quality, task.title)
+    }
+
+    fun retryTask(task: DownloadTaskUi) {
+        val link = task.sourceLink ?: return
+        _uiState.update { state ->
+            state.copy(
+                tasks = state.tasks.map { item ->
+                    if (item.id == task.id) {
+                        item.copy(
+                            progress = 0f,
+                            error = null,
+                            isCompleted = false,
+                            stageLabel = "Повторная попытка...",
+                            speedText = "Старт"
+                        )
+                    } else item
+                }
+            )
+        }
+        launchDownloadTask(task.id, link, task.quality, task.title)
+    }
+
+    private fun launchDownloadTask(
+        taskId: String,
+        link: DetectedVideoLink,
+        quality: VideoQuality,
+        notificationTitle: String
+    ) {
         viewModelScope.launch {
             val app = getApplication<Application>()
             val serviceIntent = Intent(app, DownloadForegroundService::class.java).apply {
-                putExtra(DownloadForegroundService.EXTRA_TITLE, task.title)
+                putExtra(DownloadForegroundService.EXTRA_TITLE, notificationTitle)
                 putExtra(DownloadForegroundService.EXTRA_PROGRESS, 0)
             }
             runCatching { ContextCompat.startForegroundService(app, serviceIntent) }
+            var lastNotifiedPercent = -1
 
             try {
                 val result = repository.downloadAndSaveToGallery(link, quality) { update ->
                     val percent = (update.progress * 100).toInt().coerceIn(0, 100)
-                    runCatching {
-                        app.startService(
-                            Intent(app, DownloadForegroundService::class.java).apply {
-                                putExtra(DownloadForegroundService.EXTRA_TITLE, task.title)
-                                putExtra(DownloadForegroundService.EXTRA_PROGRESS, percent)
-                            }
-                        )
+                    if (percent - lastNotifiedPercent >= 3 || percent >= 99) {
+                        lastNotifiedPercent = percent
+                        runCatching {
+                            app.startService(
+                                Intent(app, DownloadForegroundService::class.java).apply {
+                                    putExtra(DownloadForegroundService.EXTRA_TITLE, notificationTitle)
+                                    putExtra(DownloadForegroundService.EXTRA_PROGRESS, percent)
+                                }
+                            )
+                        }
                     }
                     _uiState.update { state ->
                         state.copy(
                             tasks = state.tasks.map { item ->
-                                if (item.id == task.id) {
+                                if (item.id == taskId) {
                                     item.copy(
                                         progress = update.progress,
                                         stageLabel = update.stageLabel,
@@ -1849,10 +2093,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { state ->
                         state.copy(
                             tasks = state.tasks.map { item ->
-                                if (item.id == task.id) {
+                                if (item.id == taskId) {
                                     item.copy(
                                         progress = 1f,
                                         isCompleted = true,
+                                        error = null,
                                         stageLabel = "Сохранено в Movies/ClipVault",
                                         speedText = "Готово",
                                         etaText = "",
@@ -1866,7 +2111,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { state ->
                         state.copy(
                             tasks = state.tasks.map { item ->
-                                if (item.id == task.id) {
+                                if (item.id == taskId) {
                                     item.copy(
                                         error = err.localizedMessage ?: "Ошибка загрузки",
                                         stageLabel = "Сбой загрузки"
@@ -2066,7 +2311,8 @@ class MainActivity : ComponentActivity() {
                                 onUrlChange = viewModel::onUrlInputChange,
                                 onInspectClick = viewModel::inspectManualUrl,
                                 onCheckClipboard = viewModel::checkClipboardManually,
-                                onOpenPlayer = viewModel::openPlayer
+                                onOpenPlayer = viewModel::openPlayer,
+                                onRetryTask = viewModel::retryTask
                             )
                             1 -> GalleryScreen(
                                 tasks = state.tasks.filter { it.isCompleted },
@@ -2174,7 +2420,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -2213,10 +2461,12 @@ fun HomeScreen(
     onUrlChange: (String) -> Unit,
     onInspectClick: () -> Unit,
     onCheckClipboard: () -> Unit,
-    onOpenPlayer: (DownloadTaskUi) -> Unit
+    onOpenPlayer: (DownloadTaskUi) -> Unit,
+    onRetryTask: (DownloadTaskUi) -> Unit = {}
 ) {
     val taskRows = remember(state.tasks) { state.tasks.chunked(3) }
     val neon = LocalNeonPalette.current
+    var inspectedErrorTask by remember { mutableStateOf<DownloadTaskUi?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -2367,7 +2617,8 @@ fun HomeScreen(
                         DownloadGridCard(
                             task = task,
                             modifier = Modifier.weight(1f),
-                            onOpenPlayer = onOpenPlayer
+                            onOpenPlayer = onOpenPlayer,
+                            onShowError = { inspectedErrorTask = it }
                         )
                     }
                     repeat(3 - rowTasks.size) {
@@ -2377,13 +2628,61 @@ fun HomeScreen(
             }
         }
     }
+
+    inspectedErrorTask?.let { failedTask ->
+        AlertDialog(
+            onDismissRequest = { inspectedErrorTask = null },
+            containerColor = NeonTokens.GlassSheet,
+            titleContentColor = NeonTokens.TextPrimary,
+            textContentColor = NeonTokens.TextSecondary,
+            title = { Text("Причина сбоя загрузки") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = failedTask.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NeonTokens.TextPrimary
+                    )
+                    Text(
+                        text = failedTask.error ?: "Неизвестная ошибка",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NeonTokens.Red
+                    )
+                }
+            },
+            confirmButton = {
+                if (failedTask.sourceLink != null) {
+                    Button(
+                        onClick = {
+                            inspectedErrorTask = null
+                            onRetryTask(failedTask)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = neon.primaryAccent,
+                            contentColor = Color(0xFF03141F)
+                        )
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Повторить")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { inspectedErrorTask = null }) {
+                    Text("Закрыть", color = NeonTokens.TextSecondary)
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun DownloadGridCard(
     task: DownloadTaskUi,
     modifier: Modifier = Modifier,
-    onOpenPlayer: (DownloadTaskUi) -> Unit
+    onOpenPlayer: (DownloadTaskUi) -> Unit,
+    onShowError: (DownloadTaskUi) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -2412,7 +2711,12 @@ private fun DownloadGridCard(
     }
 
     NeonGlassCard(
-        onClick = { if (task.isCompleted) onOpenPlayer(task) },
+        onClick = {
+            when {
+                task.isCompleted -> onOpenPlayer(task)
+                task.error != null -> onShowError(task)
+            }
+        },
         shape = RoundedCornerShape(16.dp),
         borderColors = cardBorderColors,
         glassAlpha = 0.76f,
@@ -2459,6 +2763,22 @@ private fun DownloadGridCard(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            } else if (task.error != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xCC240915),
+                    border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.85f)),
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = "Ошибка",
+                            tint = NeonTokens.Red,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             } else if (task.isCompleted) {
                 Surface(

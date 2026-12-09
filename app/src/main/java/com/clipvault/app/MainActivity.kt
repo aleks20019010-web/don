@@ -174,7 +174,8 @@ class MainActivity : ComponentActivity() {
                                 onUrlChange = viewModel::onUrlInputChange,
                                 onInspectClick = viewModel::inspectManualUrl,
                                 onCheckClipboard = viewModel::checkClipboardManually,
-                                onOpenPlayer = viewModel::openPlayer
+                                onOpenPlayer = viewModel::openPlayer,
+                                onRetryTask = viewModel::retryTask
                             )
                             1 -> GalleryScreen(
                                 tasks = state.tasks.filter { it.isCompleted },

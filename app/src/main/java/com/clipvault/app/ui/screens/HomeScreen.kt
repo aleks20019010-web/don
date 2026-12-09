@@ -20,7 +20,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -59,10 +61,12 @@ fun HomeScreen(
     onUrlChange: (String) -> Unit,
     onInspectClick: () -> Unit,
     onCheckClipboard: () -> Unit,
-    onOpenPlayer: (DownloadTaskUi) -> Unit
+    onOpenPlayer: (DownloadTaskUi) -> Unit,
+    onRetryTask: (DownloadTaskUi) -> Unit = {}
 ) {
     val taskRows = remember(state.tasks) { state.tasks.chunked(3) }
     val neon = LocalNeonPalette.current
+    var inspectedErrorTask by remember { mutableStateOf<DownloadTaskUi?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -213,7 +217,8 @@ fun HomeScreen(
                         DownloadGridCard(
                             task = task,
                             modifier = Modifier.weight(1f),
-                            onOpenPlayer = onOpenPlayer
+                            onOpenPlayer = onOpenPlayer,
+                            onShowError = { inspectedErrorTask = it }
                         )
                     }
                     repeat(3 - rowTasks.size) {
@@ -223,13 +228,61 @@ fun HomeScreen(
             }
         }
     }
+
+    inspectedErrorTask?.let { failedTask ->
+        AlertDialog(
+            onDismissRequest = { inspectedErrorTask = null },
+            containerColor = NeonTokens.GlassSheet,
+            titleContentColor = NeonTokens.TextPrimary,
+            textContentColor = NeonTokens.TextSecondary,
+            title = { Text("Причина сбоя загрузки") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = failedTask.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NeonTokens.TextPrimary
+                    )
+                    Text(
+                        text = failedTask.error ?: "Неизвестная ошибка",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NeonTokens.Red
+                    )
+                }
+            },
+            confirmButton = {
+                if (failedTask.sourceLink != null) {
+                    Button(
+                        onClick = {
+                            inspectedErrorTask = null
+                            onRetryTask(failedTask)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = neon.primaryAccent,
+                            contentColor = Color(0xFF03141F)
+                        )
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Повторить")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { inspectedErrorTask = null }) {
+                    Text("Закрыть", color = NeonTokens.TextSecondary)
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun DownloadGridCard(
     task: DownloadTaskUi,
     modifier: Modifier = Modifier,
-    onOpenPlayer: (DownloadTaskUi) -> Unit
+    onOpenPlayer: (DownloadTaskUi) -> Unit,
+    onShowError: (DownloadTaskUi) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -258,7 +311,12 @@ private fun DownloadGridCard(
     }
 
     NeonGlassCard(
-        onClick = { if (task.isCompleted) onOpenPlayer(task) },
+        onClick = {
+            when {
+                task.isCompleted -> onOpenPlayer(task)
+                task.error != null -> onShowError(task)
+            }
+        },
         shape = RoundedCornerShape(16.dp),
         borderColors = cardBorderColors,
         glassAlpha = 0.76f,
@@ -305,6 +363,22 @@ private fun DownloadGridCard(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            } else if (task.error != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xCC240915),
+                    border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.85f)),
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = "Ошибка",
+                            tint = NeonTokens.Red,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             } else if (task.isCompleted) {
                 Surface(

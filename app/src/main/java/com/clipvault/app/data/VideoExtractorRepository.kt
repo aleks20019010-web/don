@@ -2,6 +2,7 @@ package com.clipvault.app.data
 
 import android.content.Context
 import android.net.Uri
+import com.clipvault.app.ClipVaultApp
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
@@ -44,12 +45,16 @@ class VideoExtractorRepository(
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
     private val speedRegex = Regex("""(\d+(?:\.\d+)?\s*[KMG]i?B/s)""")
 
     suspend fun fetchMetadata(link: DetectedVideoLink): VideoMetadata = withContext(Dispatchers.IO) {
+        val targetUrl = resolveTargetUrl(link)
+
         if (link.platform == VideoPlatform.RUTUBE) {
             runCatching { fetchRutubeMetadata(link.videoId) }.getOrNull()?.let { return@withContext it }
         }
@@ -58,13 +63,18 @@ class VideoExtractorRepository(
             "https://i.ytimg.com/vi/${link.videoId}/hqdefault.jpg"
         } else null
 
-        val request = YoutubeDLRequest(link.canonicalUrl).apply {
-            addOption("--skip-download")
-            addOption("--no-playlist")
-        }
-        val info = runCatching { YoutubeDL.getInstance().getInfo(request) }.getOrNull()
+        val info = runCatching {
+            ClipVaultApp.ensureInitialized(context, tryUpdate = false)
+            val request = YoutubeDLRequest(targetUrl).apply {
+                addOption("--skip-download")
+                addOption("--no-playlist")
+                addOption("--no-warnings")
+            }
+            YoutubeDL.getInstance().getInfo(request)
+        }.getOrNull()
+
         val ytOEmbed = if (info == null && link.platform == VideoPlatform.YOUTUBE) {
-            runCatching { fetchYoutubeOEmbed(link.canonicalUrl) }.getOrNull()
+            runCatching { fetchYoutubeOEmbed(targetUrl) }.getOrNull()
         } else null
 
         val title = info?.title
@@ -74,7 +84,7 @@ class VideoExtractorRepository(
             ?: ytOEmbed?.second
             ?: link.platform.displayName
         val description = info?.description?.takeIf { it.isNotBlank() }
-            ?: "$title\nАвтор: $author\nИсточник: ${link.canonicalUrl}"
+            ?: "$title\nАвтор: $author\nИсточник: $targetUrl"
         val thumb = info?.thumbnail?.takeIf { it.isNotBlank() }
             ?: ytOEmbed?.third
             ?: youtubeFallbackThumb
@@ -94,61 +104,93 @@ class VideoExtractorRepository(
         onProgress: (DownloadProgressUpdate) -> Unit
     ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
-            val cacheDir = File(context.cacheDir, "clipvault_tmp").apply { mkdirs() }
-            val safePrefix = "cv_${link.platform.name.lowercase()}_${System.currentTimeMillis()}"
-            val outputTemplate = File(cacheDir, "$safePrefix.%(ext)s").absolutePath
-
-            val request = YoutubeDLRequest(link.canonicalUrl).apply {
-                addOption("--no-playlist")
-                addOption("--no-mtime")
-                addOption("--concurrent-fragments", "4")
-                addOption("--http-chunk-size", "10M")
-                addOption("--buffer-size", "16K")
-                addOption("-o", outputTemplate)
-
-                if (quality == VideoQuality.AUDIO_M4A) {
-                    addOption("-x")
-                    addOption("--audio-format", "m4a")
-                    addOption("--audio-quality", "0")
-                } else {
-                    val h = quality.maxHeight ?: 1080
-                    // Приоритет H.264 + AAC внутри MP4 для 100% совместимости со встроенной галереей Android
-                    addOption(
-                        "-f",
-                        "bestvideo[height<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
-                            "bestvideo[height<=$h]+bestaudio/best[height<=$h]"
-                    )
-                    addOption("--merge-output-format", "mp4")
-                    addOption("--embed-metadata")
-                }
-            }
-
             onProgress(
                 DownloadProgressUpdate(
-                    progress = 0.04f,
-                    stageLabel = "Анализ потоков ${link.platform.displayName}...",
+                    progress = 0.03f,
+                    stageLabel = "Подготовка движка...",
                     speedText = "Старт",
                     etaText = ""
                 )
             )
 
-            YoutubeDL.getInstance().execute(request, safePrefix) { progress, etaInSeconds, line ->
-                val normalized = (progress / 100f).coerceIn(0.05f, 0.94f)
-                val speed = speedRegex.find(line)?.value ?: ""
-                val eta = if (etaInSeconds > 0) "~${etaInSeconds}с" else ""
-                val stage = if (progress >= 98f) "Сборка MP4 (FFmpeg)..." else "Загрузка видеопотока..."
+            ClipVaultApp.ensureInitialized(context, tryUpdate = false)
+            val targetUrl = resolveTargetUrl(link)
+
+            val cacheDir = File(context.cacheDir, "clipvault_tmp").apply { mkdirs() }
+            val safePrefix = "cv_${link.platform.name.lowercase()}_${System.currentTimeMillis()}"
+            val outputTemplate = File(cacheDir, "$safePrefix.%(ext)s").absolutePath
+
+            onProgress(
+                DownloadProgressUpdate(
+                    progress = 0.04f,
+                    stageLabel = "Анализ потоков ${link.platform.displayName}...",
+                    speedText = "Поиск...",
+                    etaText = ""
+                )
+            )
+
+            var lastErrorLine: String? = null
+            val firstAttempt = runCatching {
+                val request = buildDownloadRequest(
+                    targetUrl = targetUrl,
+                    outputTemplate = outputTemplate,
+                    quality = quality,
+                    compatibilityFallback = false
+                )
+                executeWithProgress(request, safePrefix, onProgress) { line ->
+                    if (line.contains("ERROR:", ignoreCase = true)) {
+                        lastErrorLine = line.substringAfter("ERROR:", line).trim()
+                    }
+                }
+            }
+
+            if (firstAttempt.isFailure) {
+                // Очистка возможных недокачанных временных файлов перед повторной попыткой
+                cacheDir.listFiles()
+                    ?.filter { it.name.startsWith(safePrefix) }
+                    ?.forEach { it.delete() }
+
                 onProgress(
                     DownloadProgressUpdate(
-                        progress = normalized,
-                        stageLabel = stage,
-                        speedText = speed,
-                        etaText = eta
+                        progress = 0.05f,
+                        stageLabel = "Обновление правил и повтор...",
+                        speedText = "Повтор",
+                        etaText = ""
                     )
                 )
+
+                ClipVaultApp.forceUpdateExtractor(context)
+
+                val fallbackAttempt = runCatching {
+                    val fallbackRequest = buildDownloadRequest(
+                        targetUrl = targetUrl,
+                        outputTemplate = outputTemplate,
+                        quality = quality,
+                        compatibilityFallback = true
+                    )
+                    executeWithProgress(fallbackRequest, "${safePrefix}_fb", onProgress) { line ->
+                        if (line.contains("ERROR:", ignoreCase = true)) {
+                            lastErrorLine = line.substringAfter("ERROR:", line).trim()
+                        }
+                    }
+                }
+
+                fallbackAttempt.getOrElse { err ->
+                    val detail = lastErrorLine
+                        ?: err.localizedMessage
+                        ?: firstAttempt.exceptionOrNull()?.localizedMessage
+                        ?: "Не удалось скачать видео"
+                    throw IllegalStateException(formatReadableError(detail))
+                }
             }
 
             val downloadedFile = cacheDir.listFiles()
-                ?.firstOrNull { it.name.startsWith(safePrefix) && it.length() > 0 }
+                ?.firstOrNull {
+                    it.name.startsWith(safePrefix) &&
+                        !it.name.endsWith(".part") &&
+                        !it.name.endsWith(".ytdl") &&
+                        it.length() > 0
+                }
                 ?: error("Итоговый медиафайл не найден после обработки")
 
             onProgress(
@@ -177,6 +219,105 @@ class VideoExtractorRepository(
                 )
             )
             savedUri
+        }
+    }
+
+    private fun buildDownloadRequest(
+        targetUrl: String,
+        outputTemplate: String,
+        quality: VideoQuality,
+        compatibilityFallback: Boolean
+    ): YoutubeDLRequest = YoutubeDLRequest(targetUrl).apply {
+        addOption("--no-playlist")
+        addOption("--no-mtime")
+        addOption("--no-part")
+        addOption("--retries", "5")
+        addOption("--fragment-retries", "5")
+        addOption("--geo-bypass")
+        if (!compatibilityFallback) {
+            addOption("--concurrent-fragments", "4")
+            addOption("--http-chunk-size", "10M")
+            addOption("--buffer-size", "16K")
+        }
+        addOption("-o", outputTemplate)
+
+        if (quality == VideoQuality.AUDIO_M4A) {
+            addOption("-x")
+            addOption("--audio-format", "m4a")
+            addOption("--audio-quality", "0")
+        } else {
+            val h = quality.maxHeight ?: 1080
+            // Учитываем как горизонтальные (height <= h), так и вертикальные Reels/Shorts (width <= h) + общий fallback
+            val formatSpec = if (compatibilityFallback) {
+                "bestvideo+bestaudio/best"
+            } else {
+                "bestvideo[height<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
+                    "bestvideo[width<=$h][vcodec^=avc1]+bestaudio[acodec^=mp4a]/" +
+                    "bestvideo[height<=$h]+bestaudio/" +
+                    "bestvideo[width<=$h]+bestaudio/" +
+                    "best[height<=$h]/best[width<=$h]/bestvideo+bestaudio/best"
+            }
+            addOption("-f", formatSpec)
+            addOption("--merge-output-format", "mp4")
+            if (!compatibilityFallback) {
+                addOption("--embed-metadata")
+            }
+        }
+    }
+
+    private fun executeWithProgress(
+        request: YoutubeDLRequest,
+        processId: String,
+        onProgress: (DownloadProgressUpdate) -> Unit,
+        onLogLine: (String) -> Unit
+    ) {
+        YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
+            onLogLine(line)
+            val normalized = (progress / 100f).coerceIn(0.05f, 0.94f)
+            val speed = speedRegex.find(line)?.value ?: ""
+            val eta = if (etaInSeconds > 0) "~${etaInSeconds}с" else ""
+            val stage = if (progress >= 98f) "Сборка MP4 (FFmpeg)..." else "Загрузка видеопотока..."
+            onProgress(
+                DownloadProgressUpdate(
+                    progress = normalized,
+                    stageLabel = stage,
+                    speedText = speed,
+                    etaText = eta
+                )
+            )
+        }
+    }
+
+    private fun resolveTargetUrl(link: DetectedVideoLink): String {
+        if (link.platform == VideoPlatform.INSTAGRAM && link.canonicalUrl.contains("/share/")) {
+            val resolved = runCatching {
+                val req = Request.Builder()
+                    .url(link.canonicalUrl)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    resp.request.url.toString().substringBefore("?")
+                }
+            }.getOrNull()
+            if (!resolved.isNullOrBlank() && resolved.contains("instagram.com/")) {
+                return resolved
+            }
+        }
+        return link.canonicalUrl
+    }
+
+    private fun formatReadableError(raw: String): String {
+        val clean = raw.replace("com.yausername.youtubedl_android.YoutubeDLException:", "").trim()
+        return when {
+            clean.contains("Sign in to confirm", ignoreCase = true) ||
+                clean.contains("login required", ignoreCase = true) ->
+                "Видео требует авторизации на площадке"
+            clean.contains("Requested format is not available", ignoreCase = true) ->
+                "Нужное качество недоступно для этого ролика"
+            clean.contains("Unable to download webpage", ignoreCase = true) ||
+                clean.contains("Failed to resolve", ignoreCase = true) ->
+                "Нет доступа к площадке (проверьте интернет или VPN)"
+            else -> clean.take(180)
         }
     }
 
