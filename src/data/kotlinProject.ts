@@ -1008,11 +1008,14 @@ class DownloadForegroundService : Service() {
     content: `package com.clipvault.app.ui
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipvault.app.data.ClipboardLinkMonitor
 import com.clipvault.app.data.DetectedVideoLink
+import com.clipvault.app.data.DownloadForegroundService
 import com.clipvault.app.data.GalleryMediaSaver
 import com.clipvault.app.data.VideoExtractorRepository
 import com.clipvault.app.data.VideoMetadata
@@ -1130,45 +1133,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(tasks = listOf(task) + it.tasks, inputUrl = "") }
 
         viewModelScope.launch {
-            val result = repository.downloadAndSaveToGallery(link, quality) { progress, status ->
-                _uiState.update { state ->
-                    state.copy(
-                        tasks = state.tasks.map { item ->
-                            if (item.id == task.id) item.copy(progress = progress, statusText = status)
-                            else item
-                        }
-                    )
-                }
+            val app = getApplication<Application>()
+            val serviceIntent = Intent(app, DownloadForegroundService::class.java).apply {
+                putExtra(DownloadForegroundService.EXTRA_TITLE, task.title)
+                putExtra(DownloadForegroundService.EXTRA_PROGRESS, 0)
             }
+            runCatching { ContextCompat.startForegroundService(app, serviceIntent) }
 
-            result.onSuccess { uri ->
-                _uiState.update { state ->
-                    state.copy(
-                        tasks = state.tasks.map { item ->
-                            if (item.id == task.id) {
-                                item.copy(
-                                    progress = 1f,
-                                    isCompleted = true,
-                                    statusText = "В галерее · Movies/ClipVault",
-                                    galleryUri = uri
-                                )
-                            } else item
-                        }
-                    )
+            try {
+                val result = repository.downloadAndSaveToGallery(link, quality) { progress, status ->
+                    val percent = (progress * 100).toInt().coerceIn(0, 100)
+                    runCatching {
+                        app.startService(
+                            Intent(app, DownloadForegroundService::class.java).apply {
+                                putExtra(DownloadForegroundService.EXTRA_TITLE, task.title)
+                                putExtra(DownloadForegroundService.EXTRA_PROGRESS, percent)
+                            }
+                        )
+                    }
+                    _uiState.update { state ->
+                        state.copy(
+                            tasks = state.tasks.map { item ->
+                                if (item.id == task.id) item.copy(progress = progress, statusText = status)
+                                else item
+                            }
+                        )
+                    }
                 }
-            }.onFailure { err ->
-                _uiState.update { state ->
-                    state.copy(
-                        tasks = state.tasks.map { item ->
-                            if (item.id == task.id) {
-                                item.copy(
-                                    error = err.localizedMessage ?: "Ошибка загрузки",
-                                    statusText = "Сбой загрузки"
-                                )
-                            } else item
-                        }
-                    )
+
+                result.onSuccess { uri ->
+                    _uiState.update { state ->
+                        state.copy(
+                            tasks = state.tasks.map { item ->
+                                if (item.id == task.id) {
+                                    item.copy(
+                                        progress = 1f,
+                                        isCompleted = true,
+                                        statusText = "В галерее · Movies/ClipVault",
+                                        galleryUri = uri
+                                    )
+                                } else item
+                            }
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.update { state ->
+                        state.copy(
+                            tasks = state.tasks.map { item ->
+                                if (item.id == task.id) {
+                                    item.copy(
+                                        error = err.localizedMessage ?: "Ошибка загрузки",
+                                        statusText = "Сбой загрузки"
+                                    )
+                                } else item
+                            }
+                        )
+                    }
                 }
+            } finally {
+                app.stopService(Intent(app, DownloadForegroundService::class.java))
             }
         }
     }
