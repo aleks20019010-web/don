@@ -83,10 +83,22 @@ fun GalleryScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 84.dp, height = 56.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    ) {
+                        VideoThumbnailPreview(
+                            thumbnailUrl = item.thumbnailUrl,
+                            galleryUri = item.galleryUri,
+                            contentDescription = item.title,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = item.title,
@@ -101,7 +113,6 @@ fun GalleryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Spacer(Modifier.width(12.dp))
                     FilledTonalIconButton(onClick = { onOpenPlayer(item) }) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = "Смотреть")
                     }

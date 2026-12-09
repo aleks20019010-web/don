@@ -591,32 +591,31 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                 </button>
               </div>
 
-              {/* Tasks Queue */}
+              {/* Tasks Queue (3-column horizontal grid) */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between px-1">
                   <span className="text-xs font-semibold" style={{ color: palette.onSurfaceVariant }}>
-                    Очередь и недавние
+                    Активные и недавние загрузки
                   </span>
                   <span className="text-xs tabular-nums" style={{ color: palette.onSurfaceVariant }}>
                     {tasks.length}
                   </span>
                 </div>
 
-                {tasks.map((task) => {
-                  const downloadedMb = ((task.totalMb * task.progress) / 100).toFixed(1);
-                  return (
-                    <div
-                      key={task.id}
-                      className="rounded-[20px] p-3.5 space-y-2.5"
-                      style={{ backgroundColor: palette.surfaceLow }}
-                    >
-                      <div className="flex gap-3 items-center">
+                <div className="grid grid-cols-3 gap-2">
+                  {tasks.map((task) => {
+                    return (
+                      <div
+                        key={task.id}
+                        className="rounded-[16px] overflow-hidden flex flex-col"
+                        style={{ backgroundColor: palette.surfaceLow }}
+                      >
                         <button
                           type="button"
                           onClick={() => {
                             if (task.completed) openVideoPlayer(task);
                           }}
-                          className="relative w-16 h-12 rounded-[12px] overflow-hidden shrink-0 bg-black/40 group"
+                          className="relative w-full aspect-[4/3] overflow-hidden bg-black/40 block text-left"
                         >
                           <img
                             src={task.thumbnailUrl}
@@ -624,99 +623,91 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
-                          {task.completed && (
-                            <span className="absolute inset-0 bg-black/35 flex items-center justify-center">
-                              <Play className="w-4 h-4 text-white fill-white" />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+
+                          {!task.completed ? (
+                            <span className="absolute inset-0 bg-black/45 flex items-center justify-center text-xs font-bold text-white tabular-nums">
+                              {task.progress}%
+                            </span>
+                          ) : (
+                            <span className="absolute inset-0 flex items-center justify-center">
+                              <span className="w-7 h-7 rounded-full bg-black/55 flex items-center justify-center">
+                                <Play className="w-3.5 h-3.5 text-white fill-white ml-0.5" />
+                              </span>
                             </span>
                           )}
+
+                          <span className="absolute bottom-1 left-1.5 right-1.5 text-[9px] font-medium text-white/95 truncate">
+                            {PLATFORM_LABELS[task.platform]}
+                          </span>
                         </button>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[13px] font-medium leading-snug truncate">
+
+                        <div className="p-2 flex-1 flex flex-col justify-between gap-1.5">
+                          <p className="text-[11px] font-medium leading-[1.25] line-clamp-2 min-h-[28px]">
                             {task.title}
                           </p>
-                          <p
-                            className="text-[11px] truncate tabular-nums mt-0.5"
-                            style={{ color: palette.onSurfaceVariant }}
-                          >
-                            {PLATFORM_LABELS[task.platform]} · {task.qualityLabel}
-                          </p>
+
+                          {!task.completed ? (
+                            <div className="space-y-1">
+                              <div
+                                className="h-1.5 w-full rounded-full overflow-hidden"
+                                style={{ backgroundColor: palette.surfaceHigh }}
+                              >
+                                <div
+                                  className="h-full rounded-full transition-all duration-300"
+                                  style={{
+                                    width: `${task.progress}%`,
+                                    backgroundColor: palette.primary,
+                                  }}
+                                />
+                              </div>
+                              <p
+                                className="text-[9px] truncate tabular-nums"
+                                style={{ color: palette.primary }}
+                              >
+                                {task.speedLabel}
+                              </p>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => openVideoPlayer(task)}
+                                aria-label="Смотреть видео"
+                                className="h-7 flex-1 rounded-[9px] flex items-center justify-center transition-transform active:scale-[0.97]"
+                                style={{
+                                  backgroundColor: palette.primaryContainer,
+                                  color: palette.onPrimaryContainer,
+                                }}
+                              >
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyDescription(task.description, `task-${task.id}`)
+                                }
+                                aria-label="Копировать описание"
+                                className="w-7 h-7 rounded-[9px] flex items-center justify-center shrink-0 transition-colors"
+                                style={{
+                                  backgroundColor: palette.surface,
+                                  color: palette.onSurface,
+                                  border: `1px solid ${palette.outline}`,
+                                }}
+                              >
+                                {copiedDescKey === `task-${task.id}` ? (
+                                  <Check className="w-3 h-3" style={{ color: palette.primary }} />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
-
-                      {!task.completed ? (
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between text-[11px] tabular-nums">
-                            <span className="font-medium" style={{ color: palette.primary }}>
-                              {task.stageLabel}
-                            </span>
-                            <span className="font-semibold">{task.progress}%</span>
-                          </div>
-                          <div
-                            className="h-2 w-full rounded-full overflow-hidden"
-                            style={{ backgroundColor: palette.surfaceHigh }}
-                          >
-                            <div
-                              className="h-full rounded-full transition-all duration-300"
-                              style={{
-                                width: `${task.progress}%`,
-                                backgroundColor: palette.primary,
-                              }}
-                            />
-                          </div>
-                          <div
-                            className="flex items-center justify-between text-[11px] tabular-nums"
-                            style={{ color: palette.onSurfaceVariant }}
-                          >
-                            <span>
-                              {downloadedMb} / {task.totalMb.toFixed(1)} МБ
-                            </span>
-                            <span>
-                              {task.speedLabel} · {task.etaLabel}
-                            </span>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-between gap-2 pt-0.5">
-                          <button
-                            type="button"
-                            onClick={() => openVideoPlayer(task)}
-                            className="min-h-[36px] flex-1 rounded-[12px] px-3 text-xs font-semibold flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98]"
-                            style={{
-                              backgroundColor: palette.primaryContainer,
-                              color: palette.onPrimaryContainer,
-                            }}
-                          >
-                            <Play className="w-3.5 h-3.5 fill-current" />
-                            <span>Смотреть</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleCopyDescription(task.description, `task-${task.id}`)
-                            }
-                            className="min-h-[36px] rounded-[12px] px-3 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
-                            style={{
-                              backgroundColor: palette.surface,
-                              color: palette.onSurface,
-                            }}
-                          >
-                            {copiedDescKey === `task-${task.id}` ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" style={{ color: palette.primary }} />
-                                <span>Скопировано</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Описание</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}

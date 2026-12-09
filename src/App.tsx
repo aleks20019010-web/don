@@ -7,6 +7,7 @@ import {
   MaterialYouPhone,
 } from './components/MaterialYouPhone';
 import { KotlinExplorer } from './components/KotlinExplorer';
+import { ClipVaultSvgIcon } from './components/AppIconBadge';
 import { KOTLIN_PROJECT_FILES } from './data/kotlinProject';
 import { createZipBlob } from './utils/zipBuilder';
 
@@ -78,9 +79,10 @@ export default function App() {
         <div className="mx-auto max-w-[1200px] px-6 py-4 flex items-center justify-between gap-8">
           <a
             href="#preview"
-            className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+            className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-2.5"
           >
-            ClipVault
+            <ClipVaultSvgIcon size={30} shape="squircle" />
+            <span>ClipVault</span>
           </a>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#CAC4D0]">
@@ -222,6 +224,30 @@ export default function App() {
                   {zipStatus}
                 </p>
               )}
+
+              {/* Adaptive Launcher Icon Preview */}
+              <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-medium text-white">Адаптивная иконка лаунчера</p>
+                  <p className="text-xs text-[#A3A8B8] mt-0.5">
+                    Многослойный вектор с градиентами и темой Android 13+
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="flex flex-col items-center gap-1">
+                    <ClipVaultSvgIcon size={52} shape="squircle" seed={seed} />
+                    <span className="text-[10px] text-[#9CA3B4]">Сквиркл</span>
+                  </div>
+                  <div className="flex flex-col items-center gap-1">
+                    <ClipVaultSvgIcon size={52} shape="circle" seed={seed} />
+                    <span className="text-[10px] text-[#9CA3B4]">Pixel</span>
+                  </div>
+                  <div className="flex flex-col items-center gap-1">
+                    <ClipVaultSvgIcon size={52} shape="circle" monochrome seed={seed} />
+                    <span className="text-[10px] text-[#9CA3B4]">Моно</span>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -343,7 +369,7 @@ export default function App() {
                 <span>Скачать ClipVault-Android.zip</span>
               </button>
               <span className="text-xs text-[#9CA3B4] tabular-nums">
-                JDK 17 · Gradle 8.10.2 · arm64-v8a + universal APK
+                JDK 17 · Gradle 8.10.2 · Единый Debug APK (app-debug.apk)
               </span>
             </div>
           </div>

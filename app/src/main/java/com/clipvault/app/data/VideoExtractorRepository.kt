@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 enum class VideoQuality(val id: String, val label: String, val maxHeight: Int?) {
@@ -53,22 +54,37 @@ class VideoExtractorRepository(
             runCatching { fetchRutubeMetadata(link.videoId) }.getOrNull()?.let { return@withContext it }
         }
 
+        val youtubeFallbackThumb = if (link.platform == VideoPlatform.YOUTUBE) {
+            "https://i.ytimg.com/vi/${link.videoId}/hqdefault.jpg"
+        } else null
+
         val request = YoutubeDLRequest(link.canonicalUrl).apply {
             addOption("--skip-download")
             addOption("--no-playlist")
         }
         val info = runCatching { YoutubeDL.getInstance().getInfo(request) }.getOrNull()
-        val title = info?.title ?: "${link.platform.displayName} · ${link.videoId}"
-        val author = info?.uploader ?: link.platform.displayName
+        val ytOEmbed = if (info == null && link.platform == VideoPlatform.YOUTUBE) {
+            runCatching { fetchYoutubeOEmbed(link.canonicalUrl) }.getOrNull()
+        } else null
+
+        val title = info?.title
+            ?: ytOEmbed?.first
+            ?: "${link.platform.displayName} · ${link.videoId}"
+        val author = info?.uploader
+            ?: ytOEmbed?.second
+            ?: link.platform.displayName
         val description = info?.description?.takeIf { it.isNotBlank() }
             ?: "$title\nАвтор: $author\nИсточник: ${link.canonicalUrl}"
+        val thumb = info?.thumbnail?.takeIf { it.isNotBlank() }
+            ?: ytOEmbed?.third
+            ?: youtubeFallbackThumb
 
         VideoMetadata(
             title = title,
             author = author,
             description = description,
             durationSec = (info?.duration ?: 0).toLong(),
-            thumbnailUrl = info?.thumbnail
+            thumbnailUrl = thumb
         )
     }
 
@@ -184,6 +200,23 @@ class VideoExtractorRepository(
                 durationSec = root["duration"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
                 thumbnailUrl = root["thumbnail_url"]?.jsonPrimitive?.content
             )
+        }
+    }
+
+    private fun fetchYoutubeOEmbed(canonicalUrl: String): Triple<String, String, String?>? {
+        val encoded = URLEncoder.encode(canonicalUrl, "UTF-8")
+        val req = Request.Builder()
+            .url("https://www.youtube.com/oembed?url=$encoded&format=json")
+            .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile)")
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val body = resp.body?.string() ?: return null
+            val root = json.parseToJsonElement(body).jsonObject
+            val title = root["title"]?.jsonPrimitive?.content ?: return null
+            val author = root["author_name"]?.jsonPrimitive?.content ?: "YouTube"
+            val thumb = root["thumbnail_url"]?.jsonPrimitive?.content
+            return Triple(title, author, thumb)
         }
     }
 }

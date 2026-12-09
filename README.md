@@ -11,8 +11,8 @@
 ## Сборка APK на GitHub Actions (без Android Studio)
 1. Распакуйте архив так, чтобы файл `.github/workflows/android-apk.yml` лежал **строго в корне репозитория** (не внутри подпапки).
 2. Запушьте код через `git add . && git commit -m "init" && git push` (если загружаете через браузер, перетащите скрытую папку `.github` отдельно или создайте файл `.github/workflows/android-apk.yml` через **Add file → Create new file**, иначе браузер пропускает папки с точкой).
-3. Сразу после пуша откройте вкладку **Actions → Build Android APK** и скачайте APK из секции **Artifacts**.
-4. При создании тега вида `v1.0.0` APK автоматически прикрепится в **GitHub Releases**.
+3. Сразу после пуша откройте вкладку **Actions → Build Android APK** и скачайте единый универсальный **app-debug.apk** из секции **Artifacts** (`ClipVault-Debug-APK-...`).
+4. При создании тега вида `v1.0.0` файл `app-debug.apk` автоматически прикрепится в **GitHub Releases**.
 
 ## Локальная сборка в Android Studio
 1. Откройте распакованную папку проекта в **Android Studio Ladybug (2024.2)** или новее.

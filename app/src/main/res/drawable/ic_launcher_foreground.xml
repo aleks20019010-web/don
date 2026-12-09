@@ -1,10 +1,153 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Soft ambient shadow beneath main glass tile (safe zone 24..84) -->
     <path
-        android:fillColor="#D0BCFF"
-        android:pathData="M54,30v31.17l10.59,-10.58L68.83,54.83 54,69.66 39.17,54.83l4.24,-4.24L54,61.17V30h0zM34,74h40v6H34z" />
+        android:fillColor="#88050312"
+        android:pathData="M39,29 L69,29 A15,15 0 0,1 84,44 L84,72 A15,15 0 0,1 69,87 L39,87 A15,15 0 0,1 24,72 L24,44 A15,15 0 0,1 39,29 Z" />
+
+    <!-- Outer iridescent neon gradient border tile -->
+    <path android:pathData="M39,25 L69,25 A15,15 0 0,1 84,40 L84,68 A15,15 0 0,1 69,83 L39,83 A15,15 0 0,1 24,68 L24,40 A15,15 0 0,1 39,25 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="24"
+                android:startY="25"
+                android:endX="84"
+                android:endY="83">
+                <item android:offset="0.0" android:color="#FFFF4B91" />
+                <item android:offset="0.35" android:color="#FFFF9F43" />
+                <item android:offset="0.68" android:color="#FF9B5DE5" />
+                <item android:offset="1.0" android:color="#FF00F5D4" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner dark glass vault surface (uniform 3dp glowing rim) -->
+    <path android:pathData="M39,28 L69,28 A12,12 0 0,1 81,40 L81,68 A12,12 0 0,1 69,80 L39,80 A12,12 0 0,1 27,68 L27,40 A12,12 0 0,1 39,28 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="27"
+                android:startY="28"
+                android:endX="81"
+                android:endY="80">
+                <item android:offset="0.0" android:color="#FF251A4B" />
+                <item android:offset="0.55" android:color="#FF171334" />
+                <item android:offset="1.0" android:color="#FF0F1B33" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Specular top glass sheen -->
+    <path
+        android:fillColor="#26FFFFFF"
+        android:pathData="M39,28 L69,28 A12,12 0 0,1 81,40 L81,44 Q54,36 27,44 L27,40 A12,12 0 0,1 39,28 Z" />
+
+    <!-- Top platform indicator dots inside frame (YouTube, Instagram, Rutube) -->
+    <path
+        android:fillColor="#FFFF3B5C"
+        android:pathData="M35.5,33.5 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
+    <path
+        android:fillColor="#FFFFB703"
+        android:pathData="M41.5,33.5 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
+    <path
+        android:fillColor="#FF00E5FF"
+        android:pathData="M47.5,33.5 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
+
+    <!-- Mini video header progress accent line -->
+    <path
+        android:fillColor="#29FFFFFF"
+        android:pathData="M54,32.3 L73,32.3 A1.2,1.2 0 0,1 74.2,33.5 L74.2,33.5 A1.2,1.2 0 0,1 73,34.7 L54,34.7 A1.2,1.2 0 0,1 52.8,33.5 L52.8,33.5 A1.2,1.2 0 0,1 54,32.3 Z" />
+    <path android:pathData="M54,32.3 L65.5,32.3 A1.2,1.2 0 0,1 66.7,33.5 L66.7,33.5 A1.2,1.2 0 0,1 65.5,34.7 L54,34.7 A1.2,1.2 0 0,1 52.8,33.5 L52.8,33.5 A1.2,1.2 0 0,1 54,32.3 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="53"
+                android:startY="33"
+                android:endX="67"
+                android:endY="33">
+                <item android:offset="0.0" android:color="#FF00F5D4" />
+                <item android:offset="1.0" android:color="#FF00BBF9" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Luminous play emblem backdrop -->
+    <path
+        android:fillColor="#55060410"
+        android:pathData="M42.5,41.8 C40.5,40.6 38,42.0 38,44.4 L38,67.6 C38,70.0 40.5,71.4 42.5,70.2 L62.8,58.6 C64.8,57.4 64.8,54.6 62.8,53.4 Z" />
+
+    <!-- Vibrant sunset-coral to gold Play Triangle -->
+    <path android:pathData="M42.5,39.8 C40.5,38.6 38,40.0 38,42.4 L38,65.6 C38,68.0 40.5,69.4 42.5,68.2 L62.8,56.6 C64.8,55.4 64.8,52.6 62.8,51.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="38"
+                android:startY="39"
+                android:endX="63"
+                android:endY="67">
+                <item android:offset="0.0" android:color="#FFFF3D77" />
+                <item android:offset="0.5" android:color="#FFFF7B54" />
+                <item android:offset="1.0" android:color="#FFFFD166" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Specular bevel highlight inside Play Triangle -->
+    <path
+        android:fillColor="#48FFFFFF"
+        android:pathData="M41.8,41.3 C40.7,40.6 39.5,41.3 39.5,42.5 L39.5,53.5 L60.5,53.0 Z" />
+
+    <!-- Dark protective halo behind the overlapping Download Badge for crisp readability -->
+    <path
+        android:fillColor="#FF14112E"
+        android:pathData="M65,55.5 m-14,0 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0" />
+
+    <!-- Glowing cyan-mint circular Download Badge -->
+    <path android:pathData="M65,55.5 m-11.5,0 a11.5,11.5 0 1,0 23,0 a11.5,11.5 0 1,0 -23,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="55"
+                android:startY="45"
+                android:endX="75"
+                android:endY="66">
+                <item android:offset="0.0" android:color="#FF56FFFF" />
+                <item android:offset="0.55" android:color="#FF00D2FF" />
+                <item android:offset="1.0" android:color="#FF3A86FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glossy white inner download arrow + tray inside cyan badge -->
+    <path
+        android:fillColor="#FF0D142B"
+        android:pathData="M65,48.5 C65.8,48.5 66.5,49.2 66.5,50 L66.5,56.2 L69.1,53.6 C69.7,53.0 70.6,53.0 71.2,53.6 C71.8,54.2 71.8,55.1 71.2,55.7 L66.1,60.8 C65.5,61.4 64.5,61.4 63.9,60.8 L58.8,55.7 C58.2,55.1 58.2,54.2 58.8,53.6 C59.4,53.0 60.3,53.0 60.9,53.6 L63.5,56.2 L63.5,50 C63.5,49.2 64.2,48.5 65,48.5 Z M59.5,62.3 L70.5,62.3 C71.2,62.3 71.8,62.9 71.8,63.6 C71.8,64.3 71.2,64.9 70.5,64.9 L59.5,64.9 C58.8,64.9 58.2,64.3 58.2,63.6 C58.2,62.9 58.8,62.3 59.5,62.3 Z" />
+
+    <!-- Bottom vault gallery dock accent bar -->
+    <path android:pathData="M35,73.5 L73,73.5 A1.5,1.5 0 0,1 74.5,75 L74.5,75 A1.5,1.5 0 0,1 73,76.5 L35,76.5 A1.5,1.5 0 0,1 33.5,75 L33.5,75 A1.5,1.5 0 0,1 35,73.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="33.5"
+                android:startY="75"
+                android:endX="74.5"
+                android:endY="75">
+                <item android:offset="0.0" android:color="#FFFF4B91" />
+                <item android:offset="0.5" android:color="#FF9B5DE5" />
+                <item android:offset="1.0" android:color="#FF00F5D4" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp star glint in upper-right corner of glass frame -->
+    <path
+        android:fillColor="#E6FFFFFF"
+        android:pathData="M71.5,37.5 L72.5,40.0 L75.0,41.0 L72.5,42.0 L71.5,44.5 L70.5,42.0 L68.0,41.0 L70.5,40.0 Z" />
 </vector>

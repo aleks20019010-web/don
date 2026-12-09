@@ -129,16 +129,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val quality = _uiState.value.selectedQuality
         dismissClipboardPrompt()
 
+        val initialThumb = meta?.thumbnailUrl ?: if (link.platform == VideoPlatform.YOUTUBE) {
+            "https://i.ytimg.com/vi/${link.videoId}/hqdefault.jpg"
+        } else null
+
         val task = DownloadTaskUi(
             title = meta?.title ?: "${link.platform.displayName} · ${link.videoId}",
             author = meta?.author ?: link.platform.displayName,
             description = meta?.description ?: link.canonicalUrl,
             platform = link.platform,
             quality = quality,
-            thumbnailUrl = meta?.thumbnailUrl
+            thumbnailUrl = initialThumb
         )
 
         _uiState.update { it.copy(tasks = listOf(task) + it.tasks, inputUrl = "") }
+
+        if (meta == null) {
+            viewModelScope.launch {
+                val lateMeta = runCatching { repository.fetchMetadata(link) }.getOrNull() ?: return@launch
+                _uiState.update { state ->
+                    state.copy(
+                        tasks = state.tasks.map { item ->
+                            if (item.id == task.id) {
+                                item.copy(
+                                    title = lateMeta.title,
+                                    author = lateMeta.author,
+                                    description = lateMeta.description,
+                                    thumbnailUrl = lateMeta.thumbnailUrl ?: item.thumbnailUrl
+                                )
+                            } else item
+                        }
+                    )
+                }
+            }
+        }
 
         viewModelScope.launch {
             val app = getApplication<Application>()

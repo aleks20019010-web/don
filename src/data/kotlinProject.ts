@@ -19,7 +19,7 @@ export const KOTLIN_PROJECT_FILES: KotlinSourceFile[] = [
     name: 'android-apk.yml',
     group: 'GitHub CI/CD',
     language: 'yaml',
-    summary: 'GitHub Actions: автосборка Debug и Release APK на каждый push в любую ветку или тег.',
+    summary: 'GitHub Actions: автосборка единого Debug APK (app-debug.apk) на каждый push в любую ветку или тег.',
     content: `name: Build Android APK
 
 on: [push, pull_request, workflow_dispatch]
@@ -41,31 +41,36 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
 
       - name: Setup Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.10.2
 
-      - name: Build Debug & Release APKs
-        run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
+      - name: Build Single Debug APK
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --no-daemon --stacktrace
+          else
+            gradle assembleDebug --no-daemon --stacktrace
+          fi
 
-      - name: Upload APK Artifacts
+      - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ClipVault-APKs-\${{ github.ref_name }}-\${{ github.run_number }}
-          path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
+          name: ClipVault-Debug-APK-\${{ github.ref_name }}-\${{ github.run_number }}
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
       - name: Publish GitHub Release on Tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/release/*.apk
+          files: app/build/outputs/apk/debug/app-debug.apk
 `,
   },
   {
@@ -182,7 +187,7 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
     name: 'app/build.gradle.kts',
     group: 'Gradle & Manifest',
     language: 'kotlin',
-    summary: 'Конфигурация модуля :app (SDK 35, ABI splits для FFmpeg/yt-dlp, Material 3).',
+    summary: 'Конфигурация модуля :app (SDK 35, единый универсальный Debug APK с ABI-библиотеками, Material 3).',
     content: `plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -215,15 +220,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-        }
-    }
-
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a", "armeabi-v7a", "x86_64")
-            isUniversalApk = true
         }
     }
 
@@ -356,36 +352,266 @@ dependencies {
     name: 'ic_launcher_background.xml',
     group: 'Gradle & Manifest',
     language: 'xml',
-    summary: 'Тёмный фон адаптивной иконки Material You.',
+    summary: 'Неоновый многослойный градиентный фон адаптивной иконки (фиолетовый, маджента, циан).',
     content: `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Deep cosmic violet-indigo base gradient -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108">
+                <item android:offset="0.0" android:color="#FF24124A" />
+                <item android:offset="0.52" android:color="#FF161338" />
+                <item android:offset="1.0" android:color="#FF091B36" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper-left neon magenta aura -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="22"
+                android:centerY="20"
+                android:gradientRadius="68">
+                <item android:offset="0.0" android:color="#B8FF2E88" />
+                <item android:offset="0.55" android:color="#409D4EDD" />
+                <item android:offset="1.0" android:color="#0024124A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Lower-right electric cyan aura -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="88"
+                android:centerY="88"
+                android:gradientRadius="70">
+                <item android:offset="0.0" android:color="#B000E5FF" />
+                <item android:offset="0.55" android:color="#380088FF" />
+                <item android:offset="1.0" android:color="#00091B36" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle warm golden highlight near top-right -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="86"
+                android:centerY="18"
+                android:gradientRadius="46">
+                <item android:offset="0.0" android:color="#55FF9E44" />
+                <item android:offset="1.0" android:color="#0024124A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Geometric diagonal light sheen ribbons -->
     <path
-        android:fillColor="#1A1726"
-        android:pathData="M0,0h108v108h-108z" />
-</vector>
-`,
+        android:fillColor="#14FFFFFF"
+        android:pathData="M-12,34 L48,-12 L68,-12 L-12,54 Z" />
+    <path
+        android:fillColor="#0DFFFFFF"
+        android:pathData="M56,120 L120,68 L120,90 L80,120 Z" />
+</vector>`,
   },
   {
     path: 'app/src/main/res/drawable/ic_launcher_foreground.xml',
     name: 'ic_launcher_foreground.xml',
     group: 'Gradle & Manifest',
     language: 'xml',
-    summary: 'Векторная иконка загрузки для адаптивного лаунчера Android.',
+    summary: 'Детализированный стеклянный медиаплеер с неоновой рамкой, индикаторами площадок и светящейся стрелкой загрузки.',
+    content: `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft ambient shadow beneath main glass tile (safe zone 24..84) -->
+    <path
+        android:fillColor="#88050312"
+        android:pathData="M39,29 L69,29 A15,15 0 0,1 84,44 L84,72 A15,15 0 0,1 69,87 L39,87 A15,15 0 0,1 24,72 L24,44 A15,15 0 0,1 39,29 Z" />
+
+    <!-- Outer iridescent neon gradient border tile -->
+    <path android:pathData="M39,25 L69,25 A15,15 0 0,1 84,40 L84,68 A15,15 0 0,1 69,83 L39,83 A15,15 0 0,1 24,68 L24,40 A15,15 0 0,1 39,25 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="24"
+                android:startY="25"
+                android:endX="84"
+                android:endY="83">
+                <item android:offset="0.0" android:color="#FFFF4B91" />
+                <item android:offset="0.35" android:color="#FFFF9F43" />
+                <item android:offset="0.68" android:color="#FF9B5DE5" />
+                <item android:offset="1.0" android:color="#FF00F5D4" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner dark glass vault surface (uniform 3dp glowing rim) -->
+    <path android:pathData="M39,28 L69,28 A12,12 0 0,1 81,40 L81,68 A12,12 0 0,1 69,80 L39,80 A12,12 0 0,1 27,68 L27,40 A12,12 0 0,1 39,28 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="27"
+                android:startY="28"
+                android:endX="81"
+                android:endY="80">
+                <item android:offset="0.0" android:color="#FF251A4B" />
+                <item android:offset="0.55" android:color="#FF171334" />
+                <item android:offset="1.0" android:color="#FF0F1B33" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Specular top glass sheen -->
+    <path
+        android:fillColor="#26FFFFFF"
+        android:pathData="M39,28 L69,28 A12,12 0 0,1 81,40 L81,44 Q54,36 27,44 L27,40 A12,12 0 0,1 39,28 Z" />
+
+    <!-- Top platform indicator dots inside frame (YouTube, Instagram, Rutube) -->
+    <path
+        android:fillColor="#FFFF3B5C"
+        android:pathData="M35.5,33.5 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
+    <path
+        android:fillColor="#FFFFB703"
+        android:pathData="M41.5,33.5 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
+    <path
+        android:fillColor="#FF00E5FF"
+        android:pathData="M47.5,33.5 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
+
+    <!-- Mini video header progress accent line -->
+    <path
+        android:fillColor="#29FFFFFF"
+        android:pathData="M54,32.3 L73,32.3 A1.2,1.2 0 0,1 74.2,33.5 L74.2,33.5 A1.2,1.2 0 0,1 73,34.7 L54,34.7 A1.2,1.2 0 0,1 52.8,33.5 L52.8,33.5 A1.2,1.2 0 0,1 54,32.3 Z" />
+    <path android:pathData="M54,32.3 L65.5,32.3 A1.2,1.2 0 0,1 66.7,33.5 L66.7,33.5 A1.2,1.2 0 0,1 65.5,34.7 L54,34.7 A1.2,1.2 0 0,1 52.8,33.5 L52.8,33.5 A1.2,1.2 0 0,1 54,32.3 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="53"
+                android:startY="33"
+                android:endX="67"
+                android:endY="33">
+                <item android:offset="0.0" android:color="#FF00F5D4" />
+                <item android:offset="1.0" android:color="#FF00BBF9" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Luminous play emblem backdrop -->
+    <path
+        android:fillColor="#55060410"
+        android:pathData="M42.5,41.8 C40.5,40.6 38,42.0 38,44.4 L38,67.6 C38,70.0 40.5,71.4 42.5,70.2 L62.8,58.6 C64.8,57.4 64.8,54.6 62.8,53.4 Z" />
+
+    <!-- Vibrant sunset-coral to gold Play Triangle -->
+    <path android:pathData="M42.5,39.8 C40.5,38.6 38,40.0 38,42.4 L38,65.6 C38,68.0 40.5,69.4 42.5,68.2 L62.8,56.6 C64.8,55.4 64.8,52.6 62.8,51.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="38"
+                android:startY="39"
+                android:endX="63"
+                android:endY="67">
+                <item android:offset="0.0" android:color="#FFFF3D77" />
+                <item android:offset="0.5" android:color="#FFFF7B54" />
+                <item android:offset="1.0" android:color="#FFFFD166" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Specular bevel highlight inside Play Triangle -->
+    <path
+        android:fillColor="#48FFFFFF"
+        android:pathData="M41.8,41.3 C40.7,40.6 39.5,41.3 39.5,42.5 L39.5,53.5 L60.5,53.0 Z" />
+
+    <!-- Dark protective halo behind the overlapping Download Badge for crisp readability -->
+    <path
+        android:fillColor="#FF14112E"
+        android:pathData="M65,55.5 m-14,0 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0" />
+
+    <!-- Glowing cyan-mint circular Download Badge -->
+    <path android:pathData="M65,55.5 m-11.5,0 a11.5,11.5 0 1,0 23,0 a11.5,11.5 0 1,0 -23,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="55"
+                android:startY="45"
+                android:endX="75"
+                android:endY="66">
+                <item android:offset="0.0" android:color="#FF56FFFF" />
+                <item android:offset="0.55" android:color="#FF00D2FF" />
+                <item android:offset="1.0" android:color="#FF3A86FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glossy white inner download arrow + tray inside cyan badge -->
+    <path
+        android:fillColor="#FF0D142B"
+        android:pathData="M65,48.5 C65.8,48.5 66.5,49.2 66.5,50 L66.5,56.2 L69.1,53.6 C69.7,53.0 70.6,53.0 71.2,53.6 C71.8,54.2 71.8,55.1 71.2,55.7 L66.1,60.8 C65.5,61.4 64.5,61.4 63.9,60.8 L58.8,55.7 C58.2,55.1 58.2,54.2 58.8,53.6 C59.4,53.0 60.3,53.0 60.9,53.6 L63.5,56.2 L63.5,50 C63.5,49.2 64.2,48.5 65,48.5 Z M59.5,62.3 L70.5,62.3 C71.2,62.3 71.8,62.9 71.8,63.6 C71.8,64.3 71.2,64.9 70.5,64.9 L59.5,64.9 C58.8,64.9 58.2,64.3 58.2,63.6 C58.2,62.9 58.8,62.3 59.5,62.3 Z" />
+
+    <!-- Bottom vault gallery dock accent bar -->
+    <path android:pathData="M35,73.5 L73,73.5 A1.5,1.5 0 0,1 74.5,75 L74.5,75 A1.5,1.5 0 0,1 73,76.5 L35,76.5 A1.5,1.5 0 0,1 33.5,75 L33.5,75 A1.5,1.5 0 0,1 35,73.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="33.5"
+                android:startY="75"
+                android:endX="74.5"
+                android:endY="75">
+                <item android:offset="0.0" android:color="#FFFF4B91" />
+                <item android:offset="0.5" android:color="#FF9B5DE5" />
+                <item android:offset="1.0" android:color="#FF00F5D4" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp star glint in upper-right corner of glass frame -->
+    <path
+        android:fillColor="#E6FFFFFF"
+        android:pathData="M71.5,37.5 L72.5,40.0 L75.0,41.0 L72.5,42.0 L71.5,44.5 L70.5,42.0 L68.0,41.0 L70.5,40.0 Z" />
+</vector>`,
+  },
+  {
+    path: 'app/src/main/res/drawable/ic_launcher_monochrome.xml',
+    name: 'ic_launcher_monochrome.xml',
+    group: 'Gradle & Manifest',
+    language: 'xml',
+    summary: 'Монохромный силуэт для тематических иконок Android 13+ Material You.',
     content: `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Outlined glass tile silhouette for Android 13+ Material You themed icons -->
     <path
-        android:fillColor="#D0BCFF"
-        android:pathData="M54,30v31.17l10.59,-10.58L68.83,54.83 54,69.66 39.17,54.83l4.24,-4.24L54,61.17V30h0zM34,74h40v6H34z" />
-</vector>
-`,
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="4.2"
+        android:pathData="M39,27 L69,27 A13,13 0 0,1 82,40 L82,68 A13,13 0 0,1 69,81 L39,81 A13,13 0 0,1 26,68 L26,40 A13,13 0 0,1 39,27 Z" />
+    <!-- Crisp centered Play + Download arrow silhouette without overlap -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M40.5,40.5 C38.8,39.5 36.8,40.7 36.8,42.7 L36.8,61.3 C36.8,63.3 38.8,64.5 40.5,63.5 L55.2,54.2 C56.8,53.2 56.8,50.8 55.2,49.8 Z M64,41.5 C65.1,41.5 66,42.4 66,43.5 L66,54.2 L68.8,51.4 C69.6,50.6 70.8,50.6 71.6,51.4 C72.4,52.2 72.4,53.4 71.6,54.2 L65.4,60.4 C64.6,61.2 63.4,61.2 62.6,60.4 L56.4,54.2 C55.6,53.4 55.6,52.2 56.4,51.4 C57.2,50.6 58.4,50.6 59.2,51.4 L62,54.2 L62,43.5 C62,42.4 62.9,41.5 64,41.5 Z M36.5,68.5 L71.5,68.5 A2,2 0 0,1 73.5,70.5 A2,2 0 0,1 71.5,72.5 L36.5,72.5 A2,2 0 0,1 34.5,70.5 A2,2 0 0,1 36.5,68.5 Z" />
+</vector>`,
   },
   {
     path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
@@ -397,7 +623,7 @@ dependencies {
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ic_launcher_background" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>
 `,
   },
@@ -411,7 +637,7 @@ dependencies {
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ic_launcher_background" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>
 `,
   },
@@ -721,6 +947,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 enum class VideoQuality(val id: String, val label: String, val maxHeight: Int?) {
@@ -762,22 +989,37 @@ class VideoExtractorRepository(
             runCatching { fetchRutubeMetadata(link.videoId) }.getOrNull()?.let { return@withContext it }
         }
 
+        val youtubeFallbackThumb = if (link.platform == VideoPlatform.YOUTUBE) {
+            "https://i.ytimg.com/vi/\${link.videoId}/hqdefault.jpg"
+        } else null
+
         val request = YoutubeDLRequest(link.canonicalUrl).apply {
             addOption("--skip-download")
             addOption("--no-playlist")
         }
         val info = runCatching { YoutubeDL.getInstance().getInfo(request) }.getOrNull()
-        val title = info?.title ?: "\${link.platform.displayName} · \${link.videoId}"
-        val author = info?.uploader ?: link.platform.displayName
+        val ytOEmbed = if (info == null && link.platform == VideoPlatform.YOUTUBE) {
+            runCatching { fetchYoutubeOEmbed(link.canonicalUrl) }.getOrNull()
+        } else null
+
+        val title = info?.title
+            ?: ytOEmbed?.first
+            ?: "\${link.platform.displayName} · \${link.videoId}"
+        val author = info?.uploader
+            ?: ytOEmbed?.second
+            ?: link.platform.displayName
         val description = info?.description?.takeIf { it.isNotBlank() }
             ?: "$title\\nАвтор: $author\\nИсточник: \${link.canonicalUrl}"
+        val thumb = info?.thumbnail?.takeIf { it.isNotBlank() }
+            ?: ytOEmbed?.third
+            ?: youtubeFallbackThumb
 
         VideoMetadata(
             title = title,
             author = author,
             description = description,
             durationSec = (info?.duration ?: 0).toLong(),
-            thumbnailUrl = info?.thumbnail
+            thumbnailUrl = thumb
         )
     }
 
@@ -893,6 +1135,23 @@ class VideoExtractorRepository(
                 durationSec = root["duration"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
                 thumbnailUrl = root["thumbnail_url"]?.jsonPrimitive?.content
             )
+        }
+    }
+
+    private fun fetchYoutubeOEmbed(canonicalUrl: String): Triple<String, String, String?>? {
+        val encoded = URLEncoder.encode(canonicalUrl, "UTF-8")
+        val req = Request.Builder()
+            .url("https://www.youtube.com/oembed?url=$encoded&format=json")
+            .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile)")
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val body = resp.body?.string() ?: return null
+            val root = json.parseToJsonElement(body).jsonObject
+            val title = root["title"]?.jsonPrimitive?.content ?: return null
+            val author = root["author_name"]?.jsonPrimitive?.content ?: "YouTube"
+            val thumb = root["thumbnail_url"]?.jsonPrimitive?.content
+            return Triple(title, author, thumb)
         }
     }
 }
@@ -1191,16 +1450,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val quality = _uiState.value.selectedQuality
         dismissClipboardPrompt()
 
+        val initialThumb = meta?.thumbnailUrl ?: if (link.platform == VideoPlatform.YOUTUBE) {
+            "https://i.ytimg.com/vi/\${link.videoId}/hqdefault.jpg"
+        } else null
+
         val task = DownloadTaskUi(
             title = meta?.title ?: "\${link.platform.displayName} · \${link.videoId}",
             author = meta?.author ?: link.platform.displayName,
             description = meta?.description ?: link.canonicalUrl,
             platform = link.platform,
             quality = quality,
-            thumbnailUrl = meta?.thumbnailUrl
+            thumbnailUrl = initialThumb
         )
 
         _uiState.update { it.copy(tasks = listOf(task) + it.tasks, inputUrl = "") }
+
+        if (meta == null) {
+            viewModelScope.launch {
+                val lateMeta = runCatching { repository.fetchMetadata(link) }.getOrNull() ?: return@launch
+                _uiState.update { state ->
+                    state.copy(
+                        tasks = state.tasks.map { item ->
+                            if (item.id == task.id) {
+                                item.copy(
+                                    title = lateMeta.title,
+                                    author = lateMeta.author,
+                                    description = lateMeta.description,
+                                    thumbnailUrl = lateMeta.thumbnailUrl ?: item.thumbnailUrl
+                                )
+                            } else item
+                        }
+                    )
+                }
+            }
+        }
 
         viewModelScope.launch {
             val app = getApplication<Application>()
@@ -1445,24 +1728,37 @@ class MainActivity : ComponentActivity() {
     name: 'HomeScreen.kt',
     group: 'Jetpack Compose UI',
     language: 'kotlin',
-    summary: 'Главный экран, подробная полоса загрузки с процентами/скоростью и предпросмотр с копированием описания.',
+    summary: 'Главный экран: сетка загрузок по 3 колонки с видео-превью, полосой прогресса, просмотром и копированием описания.',
     content: `package com.clipvault.app.ui.screens
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.util.Size
 import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -1470,12 +1766,16 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.clipvault.app.data.DetectedVideoLink
 import com.clipvault.app.data.VideoMetadata
 import com.clipvault.app.data.VideoQuality
 import com.clipvault.app.ui.DownloadTaskUi
 import com.clipvault.app.ui.MainUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun HomeScreen(
@@ -1486,12 +1786,14 @@ fun HomeScreen(
     onCheckClipboard: () -> Unit,
     onOpenPlayer: (DownloadTaskUi) -> Unit
 ) {
+    val taskRows = remember(state.tasks) { state.tasks.chunked(3) }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(vertical = 20.dp)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(vertical = 18.dp)
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1561,19 +1863,39 @@ fun HomeScreen(
                 Text(
                     text = "Активные и недавние загрузки",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
-            items(state.tasks, key = { it.id }) { task ->
-                DownloadTaskCard(task = task, onOpenPlayer = onOpenPlayer)
+
+            items(
+                items = taskRows,
+                key = { row -> row.joinToString("_") { it.id } }
+            ) { rowTasks ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowTasks.forEach { task ->
+                        DownloadGridCard(
+                            task = task,
+                            modifier = Modifier.weight(1f),
+                            onOpenPlayer = onOpenPlayer
+                        )
+                    }
+                    repeat(3 - rowTasks.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun DownloadTaskCard(
+private fun DownloadGridCard(
     task: DownloadTaskUi,
+    modifier: Modifier = Modifier,
     onOpenPlayer: (DownloadTaskUi) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -1581,96 +1903,227 @@ private fun DownloadTaskCard(
     val percent = (task.progress * 100).toInt().coerceIn(0, 100)
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        onClick = { if (task.isCompleted) onOpenPlayer(task) },
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = task.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "\${task.platform.displayName} · \${task.quality.label}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(4f / 3f)
+                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                VideoThumbnailPreview(
+                    thumbnailUrl = task.thumbnailUrl,
+                    galleryUri = task.galleryUri,
+                    contentDescription = task.title,
+                    modifier = Modifier.fillMaxSize()
+                )
 
-            if (!task.isCompleted && task.error == null) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.7f)
+                                )
+                            )
+                        )
+                )
+
+                if (!task.isCompleted && task.error == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = task.stageLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
                             text = "$percent%",
-                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
+                } else if (task.isCompleted) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.55f),
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Смотреть",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = task.platform.displayName,
+                    color = Color.White.copy(alpha = 0.92f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 7.dp, vertical = 5.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 14.sp,
+                    maxLines = 2,
+                    minLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                if (!task.isCompleted && task.error == null) {
                     LinearProgressIndicator(
                         progress = { task.progress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(8.dp)
+                            .height(5.dp)
                             .clip(RoundedCornerShape(999.dp))
                     )
-                    if (task.speedText.isNotEmpty() || task.etaText.isNotEmpty()) {
-                        Text(
-                            text = listOf(task.speedText, task.etaText)
-                                .filter { it.isNotEmpty() }
-                                .joinToString(" · "),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            } else if (task.isCompleted) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    FilledTonalButton(
-                        onClick = { onOpenPlayer(task) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                    Text(
+                        text = task.speedText.ifEmpty { task.stageLabel },
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else if (task.isCompleted) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Смотреть")
+                        FilledTonalIconButton(
+                            onClick = { onOpenPlayer(task) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Смотреть",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        OutlinedIconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(task.description))
+                                Toast.makeText(context, "Описание скопировано", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "Копировать описание",
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
-                    OutlinedButton(
-                        onClick = {
-                            clipboard.setText(AnnotatedString(task.description))
-                            Toast.makeText(context, "Описание скопировано", Toast.LENGTH_SHORT).show()
-                        },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Описание")
-                    }
+                } else if (task.error != null) {
+                    Text(
+                        text = task.error,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
-            } else if (task.error != null) {
-                Text(
-                    text = task.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error
-                )
             }
         }
     }
 }
+
+@Composable
+fun VideoThumbnailPreview(
+    thumbnailUrl: String?,
+    galleryUri: Uri?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var remoteError by remember(thumbnailUrl) { mutableStateOf(false) }
+    var localFrame by remember(galleryUri, thumbnailUrl) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(galleryUri, thumbnailUrl, remoteError) {
+        if (galleryUri != null && (thumbnailUrl.isNullOrBlank() || remoteError)) {
+            localFrame = loadVideoFrameBitmap(context, galleryUri)
+        }
+    }
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Icon(
+            imageVector = Icons.Rounded.VideoLibrary,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+            modifier = Modifier.size(24.dp)
+        )
+
+        if (!thumbnailUrl.isNullOrBlank() && !remoteError) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(thumbnailUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                onError = { remoteError = true },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (localFrame != null) {
+            Image(
+                bitmap = localFrame!!.asImageBitmap(),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+private suspend fun loadVideoFrameBitmap(context: Context, uri: Uri): Bitmap? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                context.contentResolver.loadThumbnail(uri, Size(480, 360), null)
+            } else {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, uri)
+                    retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                } finally {
+                    retriever.release()
+                }
+            }
+        }.getOrNull()
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1713,14 +2166,19 @@ fun ClipboardPromptSheet(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AsyncImage(
-                        model = metadata?.thumbnailUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
+                    Box(
                         modifier = Modifier
                             .size(width = 96.dp, height = 60.dp)
                             .clip(RoundedCornerShape(12.dp))
-                    )
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    ) {
+                        VideoThumbnailPreview(
+                            thumbnailUrl = metadata?.thumbnailUrl,
+                            galleryUri = null,
+                            contentDescription = metadata?.title,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isLoading) "Получение метаданных..." else (metadata?.title ?: link.canonicalUrl),
@@ -1921,10 +2379,22 @@ fun GalleryScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 84.dp, height = 56.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    ) {
+                        VideoThumbnailPreview(
+                            thumbnailUrl = item.thumbnailUrl,
+                            galleryUri = item.galleryUri,
+                            contentDescription = item.title,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = item.title,
@@ -1939,7 +2409,6 @@ fun GalleryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Spacer(Modifier.width(12.dp))
                     FilledTonalIconButton(onClick = { onOpenPlayer(item) }) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = "Смотреть")
                     }
@@ -2163,8 +2632,8 @@ fun SettingsScreen(
 ## Сборка APK на GitHub Actions (без Android Studio)
 1. Распакуйте архив так, чтобы файл \`.github/workflows/android-apk.yml\` лежал **строго в корне репозитория** (не внутри подпапки).
 2. Запушьте код через \`git add . && git commit -m "init" && git push\` (если загружаете через браузер, перетащите скрытую папку \`.github\` отдельно или создайте файл \`.github/workflows/android-apk.yml\` через **Add file → Create new file**, иначе браузер пропускает папки с точкой).
-3. Сразу после пуша откройте вкладку **Actions → Build Android APK** и скачайте APK из секции **Artifacts**.
-4. При создании тега вида \`v1.0.0\` APK автоматически прикрепится в **GitHub Releases**.
+3. Сразу после пуша откройте вкладку **Actions → Build Android APK** и скачайте единый универсальный **app-debug.apk** из секции **Artifacts** (\`ClipVault-Debug-APK-...\`).
+4. При создании тега вида \`v1.0.0\` файл \`app-debug.apk\` автоматически прикрепится в **GitHub Releases**.
 
 ## Локальная сборка в Android Studio
 1. Откройте распакованную папку проекта в **Android Studio Ladybug (2024.2)** или новее.
