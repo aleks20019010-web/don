@@ -1,6 +1,7 @@
 package com.clipvault.app.ui.screens
 
 import android.net.Uri
+import android.view.LayoutInflater
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,12 +49,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -63,6 +67,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.clipvault.app.R
 import com.clipvault.app.data.EditorAspectRatio
 import com.clipvault.app.data.EditorExportQuality
 import com.clipvault.app.data.EditorFilterPreset
@@ -80,7 +85,16 @@ import com.clipvault.app.ui.theme.NeonGlassCard
 import com.clipvault.app.ui.theme.NeonTokens
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+
+private class StudioPlayerHolder {
+    var player: ExoPlayer? = null
+    var view: PlayerView? = null
+    var savedIdx: Int = 0
+    var savedPosMs: Long = 0L
+    var playWhenReady: Boolean = false
+}
 
 private enum class StudioPanelTab(val label: String, val icon: ImageVector) {
     CLIPS("Клипы", Icons.Rounded.ContentCut),
@@ -177,14 +191,53 @@ fun EditorScreen(
     var playheadMs by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
 
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            repeatMode = Player.REPEAT_MODE_ALL
-        }
-    }
+    @Suppress("DEPRECATION")
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val playerHolder = remember { StudioPlayerHolder() }
+    var isAppForeground by remember { mutableStateOf(true) }
+    var resumeNonce by remember { mutableIntStateOf(0) }
 
-    DisposableEffect(exoPlayer) {
-        onDispose { exoPlayer.release() }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    playerHolder.player?.let { p ->
+                        playerHolder.playWhenReady = p.isPlaying || p.playWhenReady
+                        p.pause()
+                    }
+                    isPlaying = false
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isAppForeground = false
+                    playerHolder.player?.let { p ->
+                        playerHolder.savedIdx = p.currentMediaItemIndex.coerceAtLeast(0)
+                        playerHolder.savedPosMs = p.currentPosition.coerceAtLeast(0L)
+                        playerHolder.playWhenReady = false
+                        playerHolder.view?.player = null
+                        p.release()
+                        playerHolder.player = null
+                    }
+                    playerHolder.view?.onPause()
+                    isPlaying = false
+                }
+                Lifecycle.Event.ON_START,
+                Lifecycle.Event.ON_RESUME -> {
+                    playerHolder.view?.onResume()
+                    if (!isAppForeground || (project.clips.isNotEmpty() && playerHolder.player == null)) {
+                        isAppForeground = true
+                        resumeNonce++
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            playerHolder.view?.player = null
+            playerHolder.player?.release()
+            playerHolder.player = null
+        }
     }
 
     val clipMediaSignature = remember(project.clips) {
@@ -193,15 +246,48 @@ fun EditorScreen(
         }
     }
 
-    LaunchedEffect(clipMediaSignature) {
+    val rawSliderKey = remember(project.brightness, project.contrast, project.saturation) {
+        "${(project.brightness * 100).roundToInt()}:${(project.contrast * 100).roundToInt()}:${project.saturation.roundToInt()}"
+    }
+    var debouncedSliderKey by remember { mutableStateOf(rawSliderKey) }
+    LaunchedEffect(rawSliderKey) {
+        if (debouncedSliderKey != rawSliderKey) {
+            delay(160L)
+            debouncedSliderKey = rawSliderKey
+        }
+    }
+
+    // Media3 ExoPlayer requires setVideoEffects() BEFORE prepare() on an uninitialized pipeline.
+    // Rebuilding the player cleanly preserves the exact frame position without InputVideoSink lockups.
+    LaunchedEffect(
+        clipMediaSignature,
+        project.filterPreset,
+        project.aspectRatio,
+        selectedClip?.rotationDegrees,
+        debouncedSliderKey,
+        resumeNonce,
+        isAppForeground
+    ) {
+        if (!isAppForeground) return@LaunchedEffect
+
         if (project.clips.isEmpty()) {
-            exoPlayer.stop()
-            exoPlayer.clearMediaItems()
+            playerHolder.view?.player = null
+            playerHolder.player?.release()
+            playerHolder.player = null
             isPlaying = false
             playheadMs = 0L
             return@LaunchedEffect
         }
-        val wasPlaying = exoPlayer.isPlaying
+
+        playerHolder.player?.let { old ->
+            playerHolder.savedIdx = old.currentMediaItemIndex.coerceIn(0, project.clips.lastIndex)
+            playerHolder.savedPosMs = old.currentPosition.coerceAtLeast(0L)
+            playerHolder.playWhenReady = old.isPlaying || old.playWhenReady
+            playerHolder.view?.player = null
+            old.release()
+            playerHolder.player = null
+        }
+
         val items = project.clips.map { clip ->
             val fullDur = clip.originalDurationMs.coerceAtLeast(1000L)
             val start = clip.trimStartMs.coerceIn(0L, (fullDur - 400L).coerceAtLeast(0L))
@@ -216,45 +302,50 @@ fun EditorScreen(
                 )
                 .build()
         }
-        exoPlayer.setMediaItems(items, 0, 0L)
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = wasPlaying
-    }
 
-    val effectSignature = remember(
-        project.filterPreset,
-        project.brightness,
-        project.contrast,
-        project.saturation,
-        project.aspectRatio,
-        selectedClip?.rotationDegrees
-    ) {
-        "${project.filterPreset}:${project.brightness}:${project.contrast}:${project.saturation}:${project.aspectRatio}:${selectedClip?.rotationDegrees ?: 0}"
-    }
+        val targetIdx = playerHolder.savedIdx.coerceIn(0, items.lastIndex)
+        val targetClip = project.clips[targetIdx]
+        val maxPos = (targetClip.trimmedSourceMs - 100L).coerceAtLeast(0L)
+        val targetPos = playerHolder.savedPosMs.coerceIn(0L, maxPos)
 
-    LaunchedEffect(effectSignature) {
         val effects = mediaTools.buildPreviewEffects(
             project = project,
-            clipRotationDegrees = selectedClip?.rotationDegrees ?: 0
+            clipRotationDegrees = selectedClip?.rotationDegrees ?: targetClip.rotationDegrees
         )
-        exoPlayer.setVideoEffects(effects)
+
+        val freshPlayer = ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ALL
+            setVideoEffects(effects)
+            setMediaItems(items, targetIdx, targetPos)
+            playbackParameters = PlaybackParameters(targetClip.speed.coerceIn(0.5f, 2.0f))
+            volume = targetClip.volume.coerceIn(0f, 1f)
+            prepare()
+            playWhenReady = playerHolder.playWhenReady
+        }
+
+        playerHolder.player = freshPlayer
+        playerHolder.view?.player = freshPlayer
     }
 
-    LaunchedEffect(project.clips, isPlaying) {
+    LaunchedEffect(project.clips, isAppForeground) {
         while (true) {
-            if (project.clips.isNotEmpty()) {
-                val idx = exoPlayer.currentMediaItemIndex.coerceIn(0, project.clips.lastIndex)
+            val p = playerHolder.player
+            if (p != null && project.clips.isNotEmpty() && isAppForeground) {
+                val idx = p.currentMediaItemIndex.coerceIn(0, project.clips.lastIndex)
                 val currentClip = project.clips[idx]
-                exoPlayer.playbackParameters = PlaybackParameters(currentClip.speed.coerceIn(0.5f, 2.0f))
-                exoPlayer.volume = currentClip.volume.coerceIn(0f, 1f)
+                p.playbackParameters = PlaybackParameters(currentClip.speed.coerceIn(0.5f, 2.0f))
+                p.volume = currentClip.volume.coerceIn(0f, 1f)
+
+                playerHolder.savedIdx = idx
+                playerHolder.savedPosMs = p.currentPosition.coerceAtLeast(0L)
 
                 var accumulated = 0L
                 for (i in 0 until idx) {
                     accumulated += project.clips[i].outputDurationMs
                 }
-                val localOutputMs = (exoPlayer.currentPosition.coerceAtLeast(0L) / currentClip.speed.coerceIn(0.5f, 2.0f)).roundToLong()
+                val localOutputMs = (p.currentPosition.coerceAtLeast(0L) / currentClip.speed.coerceIn(0.5f, 2.0f)).roundToLong()
                 playheadMs = (accumulated + localOutputMs).coerceIn(0L, totalDurationMs)
-                isPlaying = exoPlayer.isPlaying
+                isPlaying = p.isPlaying
             }
             delay(100L)
         }
@@ -270,7 +361,9 @@ fun EditorScreen(
             if (clamped <= acc + dur || i == project.clips.lastIndex) {
                 val offsetInClipOutput = (clamped - acc).coerceIn(0L, dur)
                 val localSourcePos = (offsetInClipOutput * clip.speed.coerceIn(0.5f, 2.0f)).roundToLong()
-                exoPlayer.seekTo(i, localSourcePos)
+                playerHolder.savedIdx = i
+                playerHolder.savedPosMs = localSourcePos
+                playerHolder.player?.seekTo(i, localSourcePos)
                 playheadMs = clamped
                 return
             }
@@ -480,81 +573,115 @@ fun EditorScreen(
                 )
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Box(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(228.dp)
                             .background(Color(0xFF03060E)),
                         contentAlignment = Alignment.Center
                     ) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    player = exoPlayer
-                                    useController = false
-                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-
-                        // Live Watermark / Logo overlay preview matching corner, size & opacity
-                        project.imageOverlay?.let { imgSpec ->
-                            val align = when (imgSpec.corner) {
-                                EditorOverlayCorner.TOP_LEFT -> Alignment.TopStart
-                                EditorOverlayCorner.TOP_RIGHT -> Alignment.TopEnd
-                                EditorOverlayCorner.CENTER -> Alignment.Center
-                                EditorOverlayCorner.BOTTOM_LEFT -> Alignment.BottomStart
-                                EditorOverlayCorner.BOTTOM_RIGHT -> Alignment.BottomEnd
+                        val targetRatio = project.aspectRatio.ratio
+                        val stageModifier = if (targetRatio != null && maxHeight.value > 0f) {
+                            val stageRatio = maxWidth.value / maxHeight.value
+                            if (targetRatio < stageRatio) {
+                                Modifier
+                                    .fillMaxHeight()
+                                    .aspectRatio(targetRatio)
+                                    .border(1.dp, neon.primaryAccent.copy(alpha = 0.40f))
+                            } else {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(targetRatio)
+                                    .border(1.dp, neon.primaryAccent.copy(alpha = 0.40f))
                             }
-                            val previewSizeDp = (228f * imgSpec.sizeRatio.coerceIn(0.10f, 0.50f)).dp
-                            AsyncImage(
-                                model = ImageRequest.Builder(context).data(imgSpec.uri).crossfade(true).build(),
-                                contentDescription = imgSpec.label,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .align(align)
-                                    .padding(14.dp)
-                                    .sizeIn(maxWidth = previewSizeDp, maxHeight = previewSizeDp)
-                                    .alpha(imgSpec.alpha.coerceIn(0.15f, 1.0f))
-                            )
+                        } else {
+                            Modifier.fillMaxSize()
                         }
 
-                        // Live Text Overlay preview matching export position/colors/timing
-                        project.textOverlays
-                            .filter { it.text.isNotBlank() }
-                            .filter { ov ->
-                                val end = if (ov.endMs > ov.startMs) ov.endMs else totalDurationMs
-                                playheadMs in ov.startMs..end
-                            }
-                            .forEach { ov ->
-                                val align = when (ov.position) {
-                                    EditorTextPosition.TOP -> Alignment.TopCenter
-                                    EditorTextPosition.CENTER -> Alignment.Center
-                                    EditorTextPosition.BOTTOM -> Alignment.BottomCenter
+                        Box(
+                            modifier = stageModifier,
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    (LayoutInflater.from(ctx).inflate(
+                                        R.layout.view_texture_player,
+                                        null,
+                                        false
+                                    ) as PlayerView).apply {
+                                        useController = false
+                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                        playerHolder.view = this
+                                        player = playerHolder.player
+                                    }
+                                },
+                                update = { pv ->
+                                    playerHolder.view = pv
+                                    if (pv.player !== playerHolder.player) {
+                                        pv.player = playerHolder.player
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+
+                            // Live Watermark / Logo overlay preview matching corner, size & opacity
+                            project.imageOverlay?.let { imgSpec ->
+                                val align = when (imgSpec.corner) {
+                                    EditorOverlayCorner.TOP_LEFT -> Alignment.TopStart
+                                    EditorOverlayCorner.TOP_RIGHT -> Alignment.TopEnd
+                                    EditorOverlayCorner.CENTER -> Alignment.Center
+                                    EditorOverlayCorner.BOTTOM_LEFT -> Alignment.BottomStart
+                                    EditorOverlayCorner.BOTTOM_RIGHT -> Alignment.BottomEnd
                                 }
-                                Box(
+                                val previewSizeDp = (228f * imgSpec.sizeRatio.coerceIn(0.10f, 0.50f)).dp
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context).data(imgSpec.uri).crossfade(true).build(),
+                                    contentDescription = imgSpec.label,
+                                    contentScale = ContentScale.Fit,
                                     modifier = Modifier
                                         .align(align)
-                                        .padding(horizontal = 20.dp, vertical = 18.dp)
-                                        .then(
-                                            if (ov.hasBackground) {
-                                                Modifier
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(Color(0xB8060B18))
-                                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                                            } else Modifier
-                                        )
-                                ) {
-                                    Text(
-                                        text = ov.text,
-                                        color = Color(ov.colorArgb),
-                                        fontSize = (15f * ov.sizeScale).sp,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
+                                        .padding(14.dp)
+                                        .sizeIn(maxWidth = previewSizeDp, maxHeight = previewSizeDp)
+                                        .alpha(imgSpec.alpha.coerceIn(0.15f, 1.0f))
+                                )
                             }
+
+                            // Live Text Overlay preview matching export position/colors/timing
+                            project.textOverlays
+                                .filter { it.text.isNotBlank() }
+                                .filter { ov ->
+                                    val end = if (ov.endMs > ov.startMs) ov.endMs else totalDurationMs
+                                    playheadMs in ov.startMs..end
+                                }
+                                .forEach { ov ->
+                                    val align = when (ov.position) {
+                                        EditorTextPosition.TOP -> Alignment.TopCenter
+                                        EditorTextPosition.CENTER -> Alignment.Center
+                                        EditorTextPosition.BOTTOM -> Alignment.BottomCenter
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(align)
+                                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                                            .then(
+                                                if (ov.hasBackground) {
+                                                    Modifier
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Color(0xB8060B18))
+                                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                                } else Modifier
+                                            )
+                                    ) {
+                                        Text(
+                                            text = ov.text,
+                                            color = Color(ov.colorArgb),
+                                            fontSize = (15f * ov.sizeScale).sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                        }
 
                         if (project.aspectRatio != EditorAspectRatio.ORIGINAL) {
                             Surface(
@@ -585,11 +712,14 @@ fun EditorScreen(
                     ) {
                         IconButton(
                             onClick = {
-                                if (exoPlayer.isPlaying) {
-                                    exoPlayer.pause()
+                                val p = playerHolder.player ?: return@IconButton
+                                if (p.isPlaying) {
+                                    p.pause()
+                                    playerHolder.playWhenReady = false
                                     isPlaying = false
                                 } else {
-                                    exoPlayer.play()
+                                    p.play()
+                                    playerHolder.playWhenReady = true
                                     isPlaying = true
                                 }
                             },

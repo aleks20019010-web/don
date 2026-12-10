@@ -2,6 +2,7 @@ package com.clipvault.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.view.LayoutInflater
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -45,15 +46,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.clipvault.app.R
 import com.clipvault.app.data.LocalMediaStats
 import com.clipvault.app.data.MediaToolAction
 import com.clipvault.app.data.VideoPlatform
@@ -673,6 +678,10 @@ fun InAppVideoPlayerSheet(
     var showDeleteConfirm by remember(task.id) { mutableStateOf(false) }
     val isAudio = task.quality == VideoQuality.AUDIO_M4A
 
+    @Suppress("DEPRECATION")
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val playerViewHolder = remember { mutableListOf<PlayerView?>(null) }
+
     val exoPlayer = remember(task.galleryUri) {
         ExoPlayer.Builder(context).build().apply {
             task.galleryUri?.let { uri ->
@@ -683,8 +692,27 @@ fun InAppVideoPlayerSheet(
         }
     }
 
-    DisposableEffect(exoPlayer) {
-        onDispose { exoPlayer.release() }
+    DisposableEffect(exoPlayer, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> exoPlayer.pause()
+                Lifecycle.Event.ON_STOP -> {
+                    exoPlayer.pause()
+                    playerViewHolder[0]?.onPause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    playerViewHolder[0]?.onResume()
+                    playerViewHolder[0]?.player = exoPlayer
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            playerViewHolder[0]?.player = null
+            exoPlayer.release()
+        }
     }
 
     ModalBottomSheet(
@@ -733,9 +761,20 @@ fun InAppVideoPlayerSheet(
                 ) {
                     AndroidView(
                         factory = { ctx ->
-                            PlayerView(ctx).apply {
+                            (LayoutInflater.from(ctx).inflate(
+                                R.layout.view_texture_player,
+                                null,
+                                false
+                            ) as PlayerView).apply {
                                 player = exoPlayer
                                 useController = true
+                                playerViewHolder[0] = this
+                            }
+                        },
+                        update = { pv ->
+                            playerViewHolder[0] = pv
+                            if (pv.player !== exoPlayer) {
+                                pv.player = exoPlayer
                             }
                         },
                         modifier = Modifier.fillMaxSize()
