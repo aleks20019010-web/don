@@ -1,19 +1,33 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Captions,
   Check,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Clipboard,
   Copy,
   Download,
   Film,
   FolderOpen,
+  Gauge,
+  Image,
+  Layers,
+  Maximize2,
   Music,
+  Palette,
   Pause,
   Play,
+  Plus,
+  RotateCw,
   Scissors,
+  Search,
   Share2,
   SlidersHorizontal,
+  Square,
   Trash2,
+  Type,
   Volume2,
   VolumeX,
   Wand2,
@@ -139,7 +153,16 @@ export interface QualityOption {
   estimatedSize: string;
 }
 
-export type PlatformId = 'youtube' | 'instagram' | 'rutube' | 'tiktok' | 'vk' | 'x';
+export type PlatformId =
+  | 'youtube'
+  | 'instagram'
+  | 'rutube'
+  | 'tiktok'
+  | 'vk'
+  | 'x'
+  | 'pinterest'
+  | 'reddit'
+  | 'twitch';
 
 export interface InspectedVideo {
   platform: PlatformId;
@@ -176,6 +199,50 @@ export interface DownloadTask {
   albumPath: string;
 }
 
+type ToolActionId = 'compress' | 'trim' | 'mute' | 'speed' | 'concat' | 'audio';
+type StudioPanelId = 'clips' | 'text' | 'sticker' | 'color' | 'format' | 'audio';
+type StudioFilterId = 'none' | 'warm' | 'cool' | 'bw' | 'cinema' | 'vivid';
+type StudioAspectId = 'original' | '9:16' | '16:9' | '1:1' | '4:5';
+type StudioOverlayCorner = 'tl' | 'tr' | 'center' | 'bl' | 'br';
+
+interface StudioImageOverlay {
+  src: string;
+  label: string;
+  corner: StudioOverlayCorner;
+  sizePct: number;
+  opacity: number;
+}
+
+interface BatchQueueItem {
+  url: string;
+  platform: PlatformId;
+  videoId: string;
+  isDuplicate: boolean;
+}
+
+interface StudioClip {
+  id: string;
+  title: string;
+  thumbnailUrl: string;
+  platform: PlatformId;
+  originalSec: number;
+  trimStartSec: number;
+  trimEndSec: number;
+  speed: number;
+  volume: number;
+  rotation: number;
+}
+
+interface StudioTextOverlay {
+  id: string;
+  text: string;
+  color: string;
+  position: 'top' | 'center' | 'bottom';
+  hasBg: boolean;
+  startSec: number;
+  endSec: number;
+}
+
 const DEFAULT_THUMBNAILS: Record<PlatformId, string> = {
   youtube: '/src/assets/images/thumb_youtube_fjord_1796828264319.jpg',
   instagram: '/src/assets/images/thumb_instagram_tokyo_1796828265445.jpg',
@@ -183,6 +250,9 @@ const DEFAULT_THUMBNAILS: Record<PlatformId, string> = {
   tiktok: '/src/assets/images/thumb_instagram_tokyo_1796828265445.jpg',
   vk: '/src/assets/images/thumb_rutube_studio_1796828264623.jpg',
   x: '/src/assets/images/thumb_youtube_fjord_1796828264319.jpg',
+  pinterest: '/src/assets/images/thumb_instagram_tokyo_1796828265445.jpg',
+  reddit: '/src/assets/images/thumb_rutube_studio_1796828264623.jpg',
+  twitch: '/src/assets/images/thumb_youtube_fjord_1796828264319.jpg',
 };
 
 const PLATFORM_LABELS: Record<PlatformId, string> = {
@@ -192,6 +262,9 @@ const PLATFORM_LABELS: Record<PlatformId, string> = {
   tiktok: 'TikTok',
   vk: 'VK Видео',
   x: 'X (Twitter)',
+  pinterest: 'Pinterest',
+  reddit: 'Reddit',
+  twitch: 'Twitch',
 };
 
 const PLATFORM_FOLDERS: Record<PlatformId, string> = {
@@ -201,6 +274,9 @@ const PLATFORM_FOLDERS: Record<PlatformId, string> = {
   tiktok: 'TikTok',
   vk: 'VK',
   x: 'X',
+  pinterest: 'Pinterest',
+  reddit: 'Reddit',
+  twitch: 'Twitch',
 };
 
 const PLATFORM_DOT_COLORS: Record<PlatformId, string> = {
@@ -210,6 +286,9 @@ const PLATFORM_DOT_COLORS: Record<PlatformId, string> = {
   tiktok: '#00F2EA',
   vk: '#4C8DFF',
   x: '#E2E8F0',
+  pinterest: '#E60023',
+  reddit: '#FF4500',
+  twitch: '#9146FF',
 };
 
 function parseDurationToSeconds(duration: string): number {
@@ -231,6 +310,46 @@ function parseMb(sizeLabel: string): number {
   const n = parseFloat(sizeLabel.replace(',', '.'));
   return Number.isFinite(n) && n > 0 ? n : 64;
 }
+
+const SUPPORTED_URL_GLOBAL_REGEX =
+  /(?:https?:\/\/)?(?:www\.|m\.|music\.|vm\.|vt\.|mobile\.|old\.|new\.|ru\.|v\.|clips\.)?(?:youtube\.com|youtu\.be|instagram\.com|rutube\.ru|tiktok\.com|vk\.com|vk\.ru|vkvideo\.ru|x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|pinterest\.com|pin\.it|reddit\.com|redd\.it|v\.redd\.it|twitch\.tv)\/[^\s"<>]+/gi;
+
+function extractAllUrls(raw: string): string[] {
+  const matches = raw.match(SUPPORTED_URL_GLOBAL_REGEX) || [];
+  const unique = new Set<string>();
+  for (const m of matches) {
+    const cleaned = m.replace(/[.,;!?)\]"']+$/, '');
+    const normalized = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+    unique.add(normalized);
+  }
+  return Array.from(unique);
+}
+
+function classifyUrlPlatform(url: string): { platform: PlatformId; videoId: string } {
+  const low = url.toLowerCase();
+  const tail = url.split('/').filter(Boolean).pop()?.split('?')[0] || 'clip';
+  if (low.includes('youtube.com') || low.includes('youtu.be')) {
+    const v = url.match(/[?&]v=([^&]+)/)?.[1] || tail;
+    return { platform: 'youtube', videoId: v };
+  }
+  if (low.includes('instagram.com')) return { platform: 'instagram', videoId: tail };
+  if (low.includes('tiktok.com')) return { platform: 'tiktok', videoId: tail };
+  if (low.includes('vk.com') || low.includes('vk.ru') || low.includes('vkvideo.ru')) {
+    const m = url.match(/(video|clip)(-?\d+_\d+)/i);
+    return { platform: 'vk', videoId: m ? `${m[1]}${m[2]}` : tail };
+  }
+  if (low.includes('rutube.ru')) return { platform: 'rutube', videoId: tail };
+  if (low.includes('x.com') || low.includes('twitter.com')) return { platform: 'x', videoId: tail };
+  if (low.includes('pinterest.') || low.includes('pin.it')) return { platform: 'pinterest', videoId: tail };
+  if (low.includes('reddit.com') || low.includes('redd.it')) return { platform: 'reddit', videoId: tail };
+  return { platform: 'twitch', videoId: tail };
+}
+
+const DEFAULT_WATERMARK_SVG =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="52" viewBox="0 0 180 52"><rect x="2" y="2" width="176" height="48" rx="14" fill="rgba(6,11,24,0.82)" stroke="#00E5FF" stroke-width="2"/><text x="90" y="33" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="18" fill="#00FF9D">CLIPVAULT</text></svg>'
+  );
 
 const INITIAL_GALLERY_TASKS: DownloadTask[] = [
   {
@@ -311,16 +430,57 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
   incomingClipboardSignal,
 }) => {
   const palette = MATERIAL_PALETTES[seed];
-  const [activeTab, setActiveTab] = useState<'downloads' | 'gallery' | 'settings'>('downloads');
+  const [activeTab, setActiveTab] = useState<'downloads' | 'gallery' | 'editor' | 'settings'>('downloads');
   const [urlInput, setUrlInput] = useState('');
   const [autoClipboard, setAutoClipboard] = useState(true);
+  const [vkCompatMode, setVkCompatMode] = useState(true);
   const [organizeByPlatform, setOrganizeByPlatform] = useState(false);
   const [preferredQuality, setPreferredQuality] = useState('1080p');
   const [tasks, setTasks] = useState<DownloadTask[]>(INITIAL_GALLERY_TASKS);
+
+  const [gallerySearch, setGallerySearch] = useState('');
+  const [galleryPlatformFilter, setGalleryPlatformFilter] = useState<PlatformId | 'all'>('all');
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedGalleryIds, setSelectedGalleryIds] = useState<string[]>([]);
+
   const [toolTargetTask, setToolTargetTask] = useState<DownloadTask | null>(null);
-  const [toolAction, setToolAction] = useState<'compress' | 'trim' | 'audio'>('compress');
+  const [toolAction, setToolAction] = useState<ToolActionId>('compress');
   const [trimStartSec, setTrimStartSec] = useState(0);
   const [trimEndSec, setTrimEndSec] = useState(30);
+  const [speedMultiplier, setSpeedMultiplier] = useState(1.5);
+  const [concatClipIds, setConcatClipIds] = useState<string[]>([]);
+
+  // Studio (CapCut-style editor) state
+  const [studioClips, setStudioClips] = useState<StudioClip[]>([]);
+  const [studioSelectedClipId, setStudioSelectedClipId] = useState<string | null>(null);
+  const [studioPanel, setStudioPanel] = useState<StudioPanelId>('clips');
+  const [studioFilter, setStudioFilter] = useState<StudioFilterId>('none');
+  const [studioBrightness, setStudioBrightness] = useState(0);
+  const [studioContrast, setStudioContrast] = useState(0);
+  const [studioSaturation, setStudioSaturation] = useState(0);
+  const [studioAspect, setStudioAspect] = useState<StudioAspectId>('original');
+  const [studioTexts, setStudioTexts] = useState<StudioTextOverlay[]>([]);
+  const [studioDraftText, setStudioDraftText] = useState('');
+  const [studioDraftColor, setStudioDraftColor] = useState('#FFFFFF');
+  const [studioDraftPos, setStudioDraftPos] = useState<'top' | 'center' | 'bottom'>('bottom');
+  const [studioDraftHasBg, setStudioDraftHasBg] = useState(true);
+  const [studioBgAudioTitle, setStudioBgAudioTitle] = useState<string | null>(null);
+  const [studioBgAudioVolume, setStudioBgAudioVolume] = useState(55);
+  const [studioExportHeight, setStudioExportHeight] = useState<'720p' | '1080p'>('1080p');
+  const [studioPlaying, setStudioPlaying] = useState(false);
+  const [studioPlayheadSec, setStudioPlayheadSec] = useState(0);
+  const [studioWatermark, setStudioWatermark] = useState<StudioImageOverlay | null>(null);
+  const watermarkInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [batchQueue, setBatchQueue] = useState<BatchQueueItem[]>([]);
+  const [batchQualityId, setBatchQualityId] = useState('1080p');
+  const [batchSkipDupes, setBatchSkipDupes] = useState(true);
+
+  const [ytdlVersion, setYtdlVersion] = useState('2025.03.31');
+  const [isUpdatingYtdl, setIsUpdatingYtdl] = useState(false);
+  const [ytdlStatus, setYtdlStatus] = useState(
+    'Если площадка обновила защиту — обновите движок прямо здесь без пересборки APK.'
+  );
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetLoading, setSheetLoading] = useState(false);
@@ -383,9 +543,30 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     setIsPlaying(true);
   };
 
+  const openBatchQueueFromUrls = (urls: string[]) => {
+    const items: BatchQueueItem[] = urls.map((u) => {
+      const { platform, videoId } = classifyUrlPlatform(u);
+      const key = `${platform}:${videoId}`;
+      const isDuplicate = tasks.some((t) => t.videoKey === key);
+      return { url: u, platform, videoId, isDuplicate };
+    });
+    setSheetOpen(false);
+    setBatchQualityId(preferredQuality);
+    setBatchSkipDupes(true);
+    setBatchQueue(items);
+  };
+
   const inspectAndPrompt = async (rawUrl: string) => {
     const trimmed = rawUrl.trim();
     if (!trimmed) return;
+
+    const extracted = extractAllUrls(trimmed);
+    if (extracted.length >= 2) {
+      openBatchQueueFromUrls(extracted);
+      return;
+    }
+
+    const targetSingle = extracted[0] || trimmed;
 
     setSheetOpen(true);
     setSheetLoading(true);
@@ -397,12 +578,13 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
       const response = await fetch('/api/inspect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: trimmed }),
+        body: JSON.stringify({ url: targetSingle }),
       });
       const data = await response.json();
       if (!response.ok || !data.ok) {
         setSheetError(
-          data.error || 'Не удалось распознать ссылку. Поддерживаются YouTube, Instagram и Rutube.'
+          data.error ||
+            'Не удалось распознать ссылку. Поддерживаются 9 площадок.'
         );
         setSheetLoading(false);
         return;
@@ -457,22 +639,117 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         showPhoneToast('Буфер обмена пуст');
         return;
       }
-      const match = clipText.match(
-        /(?:https?:\/\/)?(?:www\.|m\.|music\.|vm\.|vt\.|mobile\.)?(?:youtube\.com|youtu\.be|instagram\.com|rutube\.ru|tiktok\.com|vk\.com|vk\.ru|vkvideo\.ru|x\.com|twitter\.com)\/[^\s"<>]+/i
-      );
-      if (match) {
-        const cleaned = match[0].replace(/[.,;!?)\]"']+$/, '');
-        const normalized = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
-        lastHandledClipboardRef.current = normalized;
-        setUrlInput(normalized);
-        void inspectAndPrompt(normalized);
+      const allUrls = extractAllUrls(clipText);
+      if (allUrls.length >= 2) {
+        lastHandledClipboardRef.current = allUrls.join('|');
+        setUrlInput(allUrls.join('\n'));
+        openBatchQueueFromUrls(allUrls);
+      } else if (allUrls.length === 1) {
+        lastHandledClipboardRef.current = allUrls[0];
+        setUrlInput(allUrls[0]);
+        void inspectAndPrompt(allUrls[0]);
       } else {
         setUrlInput(clipText);
-        showPhoneToast('В буфере нет ссылки YouTube, Instagram, TikTok, VK, X или Rutube');
+        showPhoneToast('В буфере нет ссылки поддерживаемой площадки');
       }
     } catch {
       showPhoneToast('Браузер ограничил доступ к буферу — используйте кнопки слева');
     }
+  };
+
+  const handleStartBatchDownload = () => {
+    const targets = batchSkipDupes ? batchQueue.filter((b) => !b.isDuplicate) : batchQueue;
+    if (targets.length === 0) {
+      setBatchQueue([]);
+      showPhoneToast('Все ссылки из списка уже есть в галерее');
+      return;
+    }
+    const isAudio = batchQualityId === 'audio';
+    const qLabel =
+      batchQualityId === '2160p'
+        ? '2160p 4K UHD'
+        : batchQualityId === '1080p'
+        ? '1080p Full HD'
+        : batchQualityId === '720p'
+        ? '720p HD'
+        : 'Только аудио';
+
+    const createdTasks: DownloadTask[] = targets.map((item, idx) => {
+      const subdir = organizeByPlatform ? `/${PLATFORM_FOLDERS[item.platform]}` : '';
+      const rootFolder = isAudio ? `Music/ClipVault${subdir}` : `Movies/ClipVault${subdir}`;
+      return {
+        id: `batch-${Date.now()}-${idx}`,
+        videoKey: `${item.platform}:${item.videoId}`,
+        title: `${PLATFORM_LABELS[item.platform]} · ${item.videoId}`,
+        author: PLATFORM_LABELS[item.platform],
+        description: item.url,
+        platform: item.platform,
+        qualityLabel: qLabel,
+        sizeLabel: isAudio ? '4.2 MB' : batchQualityId === '2160p' ? '218.0 MB' : '48.6 MB',
+        totalMb: isAudio ? 4.2 : 48.6,
+        duration: '01:24',
+        durationSeconds: 84,
+        progress: idx < 2 ? 12 : 4,
+        speedLabel: idx < 2 ? '16.4 МБ/с' : 'В очереди',
+        etaLabel: idx < 2 ? '~4с' : 'Ожидание',
+        stageLabel: idx < 2 ? 'Загрузка видеопотока...' : 'В очереди...',
+        completed: false,
+        isAudio,
+        thumbnailUrl: DEFAULT_THUMBNAILS[item.platform],
+        savedAt: 'Только что',
+        albumPath: `${rootFolder}/${item.platform}_${item.videoId}.${isAudio ? 'm4a' : 'mp4'}`,
+      };
+    });
+
+    setTasks((prev) => [...createdTasks, ...prev]);
+    setBatchQueue([]);
+    setUrlInput('');
+    setActiveTab('downloads');
+    showPhoneToast(`В очередь добавлено роликов: ${createdTasks.length}`);
+
+    createdTasks.forEach((created, index) => {
+      const delayMs = Math.floor(index / 2) * 1400;
+      window.setTimeout(() => {
+        const iv = window.setInterval(() => {
+          setTasks((prev) =>
+            prev.map((t) => {
+              if (t.id !== created.id || t.completed) return t;
+              const next = Math.min(100, t.progress + 24);
+              if (next >= 100) {
+                window.clearInterval(iv);
+                return {
+                  ...t,
+                  progress: 100,
+                  completed: true,
+                  speedLabel: 'Готово',
+                  etaLabel: '0с',
+                  stageLabel: `Сохранено в ${t.albumPath.split('/').slice(0, -1).join('/')}`,
+                };
+              }
+              return {
+                ...t,
+                progress: next,
+                speedLabel: next >= 82 && vkCompatMode ? 'H.264' : '19.2 МБ/с',
+                stageLabel: next >= 82 && vkCompatMode ? 'Проверка H.264 для VK...' : 'Загрузка видеопотока...',
+              };
+            })
+          );
+        }, 380);
+      }, delayMs);
+    });
+  };
+
+  const handleUpdateYtdlEngine = (nightly: boolean) => {
+    if (isUpdatingYtdl) return;
+    setIsUpdatingYtdl(true);
+    setYtdlStatus(`Проверка обновлений yt-dlp (${nightly ? 'Nightly' : 'Stable'})...`);
+    window.setTimeout(() => {
+      const nextVer = nightly ? '2025.04.12-nightly' : '2025.04.10';
+      setYtdlVersion(nextVer);
+      setIsUpdatingYtdl(false);
+      setYtdlStatus(`Движок yt-dlp обновлён до ${nextVer}`);
+      showPhoneToast(`yt-dlp обновлён (${nextVer})`);
+    }, 1100);
   };
 
   const handleShareTask = async (task: DownloadTask) => {
@@ -487,7 +764,17 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     } catch {
       // Fallback toast below
     }
-    showPhoneToast(`Отправка «${task.title}» через системное меню Android`);
+    showPhoneToast(`Системное меню отправки: «${task.title}»`);
+  };
+
+  const handleSaveCover = (platform: PlatformId) => {
+    const subdir = organizeByPlatform ? `/${PLATFORM_FOLDERS[platform]}` : '';
+    showPhoneToast(`Обложка сохранена в Pictures/ClipVault${subdir}`);
+  };
+
+  const handleSaveSubtitles = (platform: PlatformId) => {
+    const subdir = organizeByPlatform ? `/${PLATFORM_FOLDERS[platform]}` : '';
+    showPhoneToast(`Субтитры (.srt) сохранены в Downloads/ClipVault${subdir}`);
   };
 
   const openMediaTools = (task: DownloadTask) => {
@@ -496,6 +783,8 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     setToolAction('compress');
     setTrimStartSec(0);
     setTrimEndSec(Math.max(4, task.durationSeconds));
+    setSpeedMultiplier(1.5);
+    setConcatClipIds([]);
   };
 
   const handleApplyMediaTool = () => {
@@ -508,18 +797,30 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         ? ' · Сжато'
         : toolAction === 'trim'
         ? ' · Обрезано'
+        : toolAction === 'mute'
+        ? ' · Без звука'
+        : toolAction === 'speed'
+        ? ` · ${speedMultiplier}x`
+        : toolAction === 'concat'
+        ? ` · Склейка (${concatClipIds.length + 1})`
         : ' · Аудио M4A';
     const newQualityLabel =
       toolAction === 'compress'
-        ? '720p Компакт'
-        : toolAction === 'trim'
-        ? toolTargetTask.qualityLabel
-        : 'M4A Аудио';
+        ? '720p H.264'
+        : toolAction === 'audio'
+        ? 'M4A Аудио'
+        : toolTargetTask.qualityLabel;
     const newMb =
       toolAction === 'compress'
         ? Math.max(6.4, Number((toolTargetTask.totalMb * 0.28).toFixed(1)))
         : toolAction === 'audio'
         ? Math.max(2.1, Number((toolTargetTask.totalMb * 0.09).toFixed(1)))
+        : toolAction === 'mute'
+        ? Math.max(4.5, Number((toolTargetTask.totalMb * 0.88).toFixed(1)))
+        : toolAction === 'concat'
+        ? Number((toolTargetTask.totalMb * (concatClipIds.length + 1)).toFixed(1))
+        : toolAction === 'speed'
+        ? toolTargetTask.totalMb
         : Math.max(
             4.2,
             Number(
@@ -532,6 +833,14 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     const newDurationSec =
       toolAction === 'trim'
         ? Math.max(2, trimEndSec - trimStartSec)
+        : toolAction === 'speed'
+        ? Math.max(2, Math.round(toolTargetTask.durationSeconds / speedMultiplier))
+        : toolAction === 'concat'
+        ? toolTargetTask.durationSeconds +
+          concatClipIds.reduce(
+            (sum, id) => sum + (tasks.find((t) => t.id === id)?.durationSeconds || 30),
+            0
+          )
         : toolTargetTask.durationSeconds;
 
     const processedTask: DownloadTask = {
@@ -602,19 +911,25 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
           const nextProgress = Math.min(100, item.progress + 14);
           if (nextProgress >= 100) {
             window.clearInterval(stepInterval);
-            showPhoneToast('Видео сохранено в галерею (Movies/ClipVault)');
+            showPhoneToast(
+              vkCompatMode && !isAudio
+                ? `Видео H.264 сохранено в ${rootFolder}`
+                : `Файл сохранён в ${rootFolder}`
+            );
             return {
               ...item,
               progress: 100,
               completed: true,
               speedLabel: 'Готово',
               etaLabel: '0с',
-              stageLabel: 'Сохранено в Movies/ClipVault',
+              stageLabel: `Сохранено в ${rootFolder}`,
             };
           }
           const stageLabel =
             nextProgress >= 86
-              ? 'Сохранение в галерею (MediaStore)...'
+              ? vkCompatMode && !isAudio
+                ? 'Проверка H.264 для VK...'
+                : 'Сохранение в галерею...'
               : nextProgress >= 72
               ? 'Сборка видео и аудио (FFmpeg)...'
               : 'Загрузка видеопотока...';
@@ -622,7 +937,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
           return {
             ...item,
             progress: nextProgress,
-            speedLabel: nextProgress >= 72 ? 'FFmpeg' : '18.6 МБ/с',
+            speedLabel: nextProgress >= 86 && vkCompatMode ? 'H.264' : nextProgress >= 72 ? 'FFmpeg' : '18.6 МБ/с',
             etaLabel: `~${remainingSec}с`,
             stageLabel,
           };
@@ -633,11 +948,171 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
 
   const handleDeleteGalleryItem = (id: string) => {
     setTasks((prev) => prev.filter((item) => item.id !== id));
+    setSelectedGalleryIds((prev) => prev.filter((x) => x !== id));
     if (playerTask?.id === id) setPlayerTask(null);
     showPhoneToast('Удалено из галереи');
   };
 
-  const completedTasks = tasks.filter((t) => t.completed);
+  const handleBulkDeleteGallery = () => {
+    if (selectedGalleryIds.length === 0) return;
+    const count = selectedGalleryIds.length;
+    setTasks((prev) => prev.filter((item) => !selectedGalleryIds.includes(item.id)));
+    setSelectedGalleryIds([]);
+    setSelectionMode(false);
+    showPhoneToast(`Удалено файлов: ${count}`);
+  };
+
+  const completedTasks = useMemo(() => tasks.filter((t) => t.completed), [tasks]);
+  const activeGalleryPlatforms = useMemo(
+    () => Array.from(new Set(completedTasks.map((t) => t.platform))),
+    [completedTasks]
+  );
+
+  const filteredGalleryTasks = useMemo(() => {
+    const q = gallerySearch.trim().toLowerCase();
+    return completedTasks.filter((item) => {
+      const matchPlatform =
+        galleryPlatformFilter === 'all' || item.platform === galleryPlatformFilter;
+      const matchQuery =
+        !q ||
+        item.title.toLowerCase().includes(q) ||
+        item.author.toLowerCase().includes(q) ||
+        PLATFORM_LABELS[item.platform].toLowerCase().includes(q);
+      return matchPlatform && matchQuery;
+    });
+  }, [completedTasks, galleryPlatformFilter, gallerySearch]);
+
+  const availableConcatClips = useMemo(() => {
+    if (!toolTargetTask) return [];
+    return completedTasks.filter((t) => t.id !== toolTargetTask.id && !t.isAudio);
+  }, [completedTasks, toolTargetTask]);
+
+  const studioTotalSec = useMemo(
+    () =>
+      studioClips.reduce(
+        (sum, c) => sum + Math.max(1, Math.round((c.trimEndSec - c.trimStartSec) / c.speed)),
+        0
+      ),
+    [studioClips]
+  );
+
+  const selectedStudioClip = useMemo(
+    () => studioClips.find((c) => c.id === studioSelectedClipId) || studioClips[0] || null,
+    [studioClips, studioSelectedClipId]
+  );
+
+  useEffect(() => {
+    if (!studioPlaying || studioTotalSec <= 0) return;
+    const id = window.setInterval(() => {
+      setStudioPlayheadSec((prev) => (prev + 1 >= studioTotalSec ? 0 : prev + 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [studioPlaying, studioTotalSec]);
+
+  const openTaskInStudio = (task: DownloadTask) => {
+    const clip: StudioClip = {
+      id: `st-${Date.now()}`,
+      title: task.title,
+      thumbnailUrl: task.thumbnailUrl,
+      platform: task.platform,
+      originalSec: Math.max(4, task.durationSeconds),
+      trimStartSec: 0,
+      trimEndSec: Math.max(4, task.durationSeconds),
+      speed: 1,
+      volume: 100,
+      rotation: 0,
+    };
+    setPlayerTask(null);
+    setToolTargetTask(null);
+    setStudioClips([clip]);
+    setStudioSelectedClipId(clip.id);
+    setStudioPlayheadSec(0);
+    setStudioPlaying(false);
+    setActiveTab('editor');
+  };
+
+  const addGalleryClipToStudio = (task: DownloadTask) => {
+    const clip: StudioClip = {
+      id: `st-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: task.title,
+      thumbnailUrl: task.thumbnailUrl,
+      platform: task.platform,
+      originalSec: Math.max(4, task.durationSeconds),
+      trimStartSec: 0,
+      trimEndSec: Math.max(4, task.durationSeconds),
+      speed: 1,
+      volume: 100,
+      rotation: 0,
+    };
+    setStudioClips((prev) => [...prev, clip]);
+    setStudioSelectedClipId(clip.id);
+  };
+
+  const handleSplitStudioClip = (clip: StudioClip) => {
+    const span = clip.trimEndSec - clip.trimStartSec;
+    if (span < 2) return;
+    const mid = clip.trimStartSec + Math.floor(span / 2);
+    const first: StudioClip = { ...clip, trimEndSec: mid };
+    const second: StudioClip = {
+      ...clip,
+      id: `st-${Date.now()}`,
+      title: `${clip.title} (ч.2)`,
+      trimStartSec: mid,
+    };
+    setStudioClips((prev) => {
+      const idx = prev.findIndex((c) => c.id === clip.id);
+      if (idx < 0) return prev;
+      const copy = [...prev];
+      copy.splice(idx, 1, first, second);
+      return copy;
+    });
+    setStudioSelectedClipId(second.id);
+    showPhoneToast('Клип разрезан на 2 части');
+  };
+
+  const handleExportStudio = () => {
+    if (studioClips.length === 0) return;
+    const subdir = organizeByPlatform ? '/Studio' : '';
+    const folder = `Movies/ClipVault${subdir}`;
+    const first = studioClips[0];
+    const mb = Number(Math.max(8.4, studioTotalSec * (studioExportHeight === '1080p' ? 0.65 : 0.34)).toFixed(1));
+    const newTask: DownloadTask = {
+      id: `studio-${Date.now()}`,
+      title: `${first.title} · Монтаж`,
+      author: 'ClipVault Студия',
+      description: `Смонтировано в локальной видеостудии (${studioClips.length} клип., формат ${studioAspect})`,
+      platform: first.platform,
+      qualityLabel: `${studioExportHeight} H.264`,
+      sizeLabel: `${mb} MB`,
+      totalMb: mb,
+      duration: formatSeconds(studioTotalSec),
+      durationSeconds: Math.max(2, studioTotalSec),
+      progress: 100,
+      speedLabel: 'Готово',
+      etaLabel: '0с',
+      stageLabel: `Сохранено в ${folder}`,
+      completed: true,
+      thumbnailUrl: first.thumbnailUrl,
+      savedAt: 'Только что',
+      albumPath: `${folder}/studio_${Date.now()}.mp4`,
+    };
+    setTasks((prev) => [newTask, ...prev]);
+    setActiveTab('gallery');
+    showPhoneToast(`Экспорт ${studioExportHeight} H.264 сохранён в ${folder}`);
+  };
+
+  const studioCssFilter = useMemo(() => {
+    const b = 1 + studioBrightness / 100;
+    const c = 1 + studioContrast / 100;
+    const s = Math.max(0, 1 + studioSaturation / 100);
+    const presetParts: string[] = [];
+    if (studioFilter === 'warm') presetParts.push('sepia(0.28) saturate(1.18)');
+    if (studioFilter === 'cool') presetParts.push('hue-rotate(14deg) saturate(1.08)');
+    if (studioFilter === 'bw') presetParts.push('grayscale(1)');
+    if (studioFilter === 'cinema') presetParts.push('contrast(1.16) sepia(0.14)');
+    if (studioFilter === 'vivid') presetParts.push('saturate(1.35) contrast(1.1)');
+    return `${presetParts.join(' ')} brightness(${b.toFixed(2)}) contrast(${c.toFixed(2)}) saturate(${s.toFixed(2)})`.trim();
+  }, [studioFilter, studioBrightness, studioContrast, studioSaturation]);
 
   return (
     <div
@@ -680,8 +1155,8 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                     background: `linear-gradient(90deg, ${palette.primary}, ${palette.secondary}, ${palette.danger})`,
                   }}
                 />
-                <p className="text-xs pt-0.5" style={{ color: palette.onSurfaceVariant }}>
-                  YouTube · Instagram · TikTok · VK · X · Rutube
+                <p className="text-[11px] pt-0.5 leading-snug" style={{ color: palette.onSurfaceVariant }}>
+                  YouTube · Instagram · TikTok · VK · X · Rutube · Pinterest · Reddit · Twitch
                 </p>
               </div>
 
@@ -697,15 +1172,18 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                 }}
               >
                 <div className="relative">
-                  <input
-                    type="url"
+                  <textarea
+                    rows={2}
                     value={urlInput}
                     onChange={(e) => setUrlInput(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') void inspectAndPrompt(urlInput);
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void inspectAndPrompt(urlInput);
+                      }
                     }}
-                    placeholder="Вставьте ссылку на видео..."
-                    className="w-full rounded-[16px] px-3.5 py-2.5 text-sm outline-none transition-colors placeholder:text-[#7E90B5]"
+                    placeholder="Вставьте одну или несколько ссылок..."
+                    className="w-full rounded-[16px] px-3.5 py-2 text-xs leading-relaxed outline-none resize-none transition-colors placeholder:text-[#7E90B5]"
                     style={{
                       backgroundColor: 'rgba(6, 11, 24, 0.75)',
                       color: palette.onSurface,
@@ -754,15 +1232,15 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                 }}
               >
                 <span style={{ color: palette.onSurfaceVariant }}>
-                  Автоперехват буфера: {autoClipboard ? 'включён' : 'выключен'}
+                  Авто-H.264 для VK: {vkCompatMode ? 'включён' : 'выключен'}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setAutoClipboard((v) => !v)}
+                  onClick={() => setVkCompatMode((v) => !v)}
                   className="font-semibold px-2 py-1 rounded-lg"
-                  style={{ color: autoClipboard ? '#00FF9D' : '#FF2E63' }}
+                  style={{ color: vkCompatMode ? '#00FF9D' : '#FF2E63' }}
                 >
-                  {autoClipboard ? 'Выкл' : 'Вкл'}
+                  {vkCompatMode ? 'Выкл' : 'Вкл'}
                 </button>
               </div>
 
@@ -936,22 +1414,172 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
           )}
 
           {activeTab === 'gallery' && (
-            <div className="space-y-4 pt-2">
-              <div className="space-y-1.5">
-                <h2 className="font-display text-[22px] font-bold tracking-tight">Галерея</h2>
-                <div
-                  className="h-[3px] w-16 rounded-full"
-                  style={{
-                    background: `linear-gradient(90deg, ${palette.secondary}, ${palette.primary})`,
-                  }}
-                />
-                <p className="text-xs pt-0.5" style={{ color: palette.onSurfaceVariant }}>
-                  {organizeByPlatform
-                    ? 'Movies/ClipVault/<Площадка>'
-                    : 'Movies/ClipVault'}{' '}
-                  · {completedTasks.length} видео
-                </p>
+            <div className="space-y-3 pt-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-1.5">
+                  <h2 className="font-display text-[22px] font-bold tracking-tight">Галерея</h2>
+                  <div
+                    className="h-[3px] w-16 rounded-full"
+                    style={{
+                      background: `linear-gradient(90deg, ${palette.secondary}, ${palette.primary})`,
+                    }}
+                  />
+                  <p className="text-xs pt-0.5" style={{ color: palette.onSurfaceVariant }}>
+                    {organizeByPlatform
+                      ? 'Movies/ClipVault/<Площадка>'
+                      : 'Movies/ClipVault'}{' '}
+                    · {completedTasks.length} видео
+                  </p>
+                </div>
+
+                {completedTasks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectionMode) {
+                        setSelectionMode(false);
+                        setSelectedGalleryIds([]);
+                      } else {
+                        setSelectionMode(true);
+                      }
+                    }}
+                    className="text-xs font-semibold px-2.5 py-1.5 rounded-lg"
+                    style={{
+                      color: selectionMode ? '#FF2E63' : palette.primary,
+                    }}
+                  >
+                    {selectionMode ? 'Готово' : 'Выбрать'}
+                  </button>
+                )}
               </div>
+
+              {completedTasks.length > 0 && (
+                <>
+                  {/* Gallery Search Input */}
+                  <div className="relative">
+                    <Search
+                      className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      style={{ color: palette.primary }}
+                    />
+                    <input
+                      type="text"
+                      value={gallerySearch}
+                      onChange={(e) => setGallerySearch(e.target.value)}
+                      placeholder="Поиск по названию или автору..."
+                      className="w-full rounded-[14px] pl-8 pr-8 py-2 text-xs outline-none placeholder:text-[#7E90B5]"
+                      style={{
+                        backgroundColor: 'rgba(6, 11, 24, 0.75)',
+                        color: palette.onSurface,
+                        border: `1px solid ${palette.outline}`,
+                      }}
+                    />
+                    {gallerySearch && (
+                      <button
+                        type="button"
+                        onClick={() => setGallerySearch('')}
+                        aria-label="Очистить поиск"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9BB0D4]"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Platform Filter Bar */}
+                  {activeGalleryPlatforms.length > 1 && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 studio-scroll">
+                      <button
+                        type="button"
+                        onClick={() => setGalleryPlatformFilter('all')}
+                        className="px-2.5 py-1.5 rounded-[10px] text-[11px] font-semibold whitespace-nowrap shrink-0"
+                        style={{
+                          backgroundColor:
+                            galleryPlatformFilter === 'all'
+                              ? palette.primaryContainer
+                              : palette.surfaceLow,
+                          color:
+                            galleryPlatformFilter === 'all'
+                              ? palette.primary
+                              : palette.onSurfaceVariant,
+                          border:
+                            galleryPlatformFilter === 'all'
+                              ? `1px solid ${palette.primary}`
+                              : '1px solid rgba(255,255,255,0.12)',
+                        }}
+                      >
+                        Все ({completedTasks.length})
+                      </button>
+                      {activeGalleryPlatforms.map((platform) => {
+                        const active = galleryPlatformFilter === platform;
+                        const count = completedTasks.filter((t) => t.platform === platform).length;
+                        return (
+                          <button
+                            key={platform}
+                            type="button"
+                            onClick={() =>
+                              setGalleryPlatformFilter(active ? 'all' : platform)
+                            }
+                            className="px-2.5 py-1.5 rounded-[10px] text-[11px] font-semibold whitespace-nowrap shrink-0"
+                            style={{
+                              backgroundColor: active
+                                ? palette.secondaryContainer
+                                : palette.surfaceLow,
+                              color: active ? palette.secondary : palette.onSurfaceVariant,
+                              border: active
+                                ? `1px solid ${palette.secondary}`
+                                : '1px solid rgba(255,255,255,0.12)',
+                            }}
+                          >
+                            {PLATFORM_LABELS[platform]} ({count})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Bulk Selection Toolbar */}
+              {selectionMode && (
+                <div
+                  className="rounded-[16px] px-3 py-2.5 flex items-center justify-between gap-2 backdrop-blur-xl"
+                  style={{
+                    backgroundColor: 'rgba(255, 46, 99, 0.14)',
+                    border: '1px solid rgba(255, 46, 99, 0.55)',
+                  }}
+                >
+                  <span className="text-xs font-semibold tabular-nums">
+                    Выбрано: {selectedGalleryIds.length}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const visibleIds = filteredGalleryTasks.map((t) => t.id);
+                        const allChecked =
+                          visibleIds.length > 0 &&
+                          visibleIds.every((id) => selectedGalleryIds.includes(id));
+                        setSelectedGalleryIds(allChecked ? [] : visibleIds);
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold"
+                      style={{
+                        backgroundColor: 'rgba(255,255,255,0.10)',
+                        color: palette.onSurface,
+                      }}
+                    >
+                      Все
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleBulkDeleteGallery}
+                      disabled={selectedGalleryIds.length === 0}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#FF2E63] text-white disabled:opacity-40"
+                    >
+                      Удалить ({selectedGalleryIds.length})
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {completedTasks.length === 0 ? (
                 <div
@@ -964,120 +1592,974 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                   <Film className="w-7 h-7 mx-auto opacity-80" style={{ color: palette.secondary }} />
                   <p className="text-sm font-medium">Галерея пока пуста</p>
                   <p className="text-xs" style={{ color: palette.onSurfaceVariant }}>
-                    Скачанные ролики автоматически появятся здесь и в системной галерее Android.
+                    Скачанные ролики появятся здесь и в системной галерее Android.
                   </p>
+                </div>
+              ) : filteredGalleryTasks.length === 0 ? (
+                <div
+                  className="rounded-[20px] p-5 text-center space-y-1.5 backdrop-blur-xl"
+                  style={{
+                    backgroundColor: palette.surface,
+                    border: `1px solid ${palette.outline}`,
+                  }}
+                >
+                  <p className="text-xs font-medium">Ничего не найдено по фильтру</p>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {completedTasks.map((item) => (
-                    <div
-                      key={item.id}
-                      className="rounded-[22px] overflow-hidden backdrop-blur-xl"
-                      style={{
-                        background:
-                          'linear-gradient(155deg, rgba(16, 28, 54, 0.74), rgba(8, 14, 28, 0.86))',
-                        border: '1px solid rgba(0, 255, 157, 0.34)',
-                        boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.12)',
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => openVideoPlayer(item)}
-                        className="relative w-full aspect-video block text-left group"
+                  {filteredGalleryTasks.map((item) => {
+                    const isChecked = selectedGalleryIds.includes(item.id);
+                    const toggleItem = () => {
+                      setSelectedGalleryIds((prev) =>
+                        prev.includes(item.id)
+                          ? prev.filter((x) => x !== item.id)
+                          : [...prev, item.id]
+                      );
+                    };
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-[22px] overflow-hidden backdrop-blur-xl"
+                        style={{
+                          background:
+                            'linear-gradient(155deg, rgba(16, 28, 54, 0.74), rgba(8, 14, 28, 0.86))',
+                          border: isChecked
+                            ? '1px solid rgba(255, 46, 99, 0.85)'
+                            : '1px solid rgba(0, 255, 157, 0.34)',
+                          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.12)',
+                        }}
                       >
-                        <img
-                          src={item.thumbnailUrl}
-                          alt={item.title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#040814]/85 via-black/15 to-transparent flex items-end justify-between p-3">
-                          <span className="text-xs font-medium text-white tabular-nums">
-                            {item.duration} · {item.qualityLabel}
-                          </span>
-                          <span
-                            className="w-9 h-9 rounded-full flex items-center justify-center transition-transform group-hover:scale-105 bg-[#081124]/80 backdrop-blur-md"
-                            style={{
-                              border: '1px solid rgba(255, 46, 99, 0.75)',
-                              color: '#FFFFFF',
-                            }}
-                          >
-                            <Play className="w-4 h-4 fill-current ml-0.5" />
-                          </span>
-                        </div>
-                      </button>
-
-                      <div className="p-3.5 space-y-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium leading-snug line-clamp-1">
-                              {item.title}
-                            </p>
-                            <p
-                              className="text-xs mt-0.5 tabular-nums truncate"
-                              style={{ color: palette.onSurfaceVariant }}
-                            >
-                              {PLATFORM_LABELS[item.platform]} · {item.sizeLabel} · {item.savedAt}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteGalleryItem(item.id)}
-                            aria-label="Удалить из галереи"
-                            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center shrink-0 hover:bg-[#FF2E63]/15 transition-colors"
-                            style={{ color: '#FF2E63' }}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-
-                        <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openVideoPlayer(item)}
-                            className="flex-1 min-h-[38px] rounded-[12px] px-2.5 text-xs font-semibold flex items-center justify-center gap-1.5"
-                            style={{
-                              backgroundColor: 'rgba(0, 255, 157, 0.14)',
-                              color: '#00FF9D',
-                              border: '1px solid rgba(0, 255, 157, 0.48)',
-                            }}
-                          >
-                            <Play className="w-3.5 h-3.5 fill-current" />
-                            <span>{item.isAudio ? 'Слушать' : 'Смотреть'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleShareTask(item)}
-                            aria-label="Поделиться файлом"
-                            className="min-h-[38px] w-[38px] rounded-[12px] flex items-center justify-center shrink-0"
-                            style={{
-                              backgroundColor: 'rgba(0, 229, 255, 0.16)',
-                              color: '#00E5FF',
-                              border: '1px solid rgba(0, 229, 255, 0.48)',
-                            }}
-                          >
-                            <Share2 className="w-3.5 h-3.5" />
-                          </button>
-                          {!item.isAudio && (
-                            <button
-                              type="button"
-                              onClick={() => openMediaTools(item)}
-                              aria-label="Сжать, обрезать или извлечь звук"
-                              className="min-h-[38px] w-[38px] rounded-[12px] flex items-center justify-center shrink-0"
+                        <button
+                          type="button"
+                          onClick={() => (selectionMode ? toggleItem() : openVideoPlayer(item))}
+                          className="relative w-full aspect-video block text-left group"
+                        >
+                          <img
+                            src={item.thumbnailUrl}
+                            alt={item.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                          {selectionMode && (
+                            <span className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-[#081124]/85 flex items-center justify-center">
+                              {isChecked ? (
+                                <CheckSquare className="w-4 h-4 text-[#FF2E63]" />
+                              ) : (
+                                <Square className="w-4 h-4 text-white/75" />
+                              )}
+                            </span>
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#040814]/85 via-black/15 to-transparent flex items-end justify-between p-3">
+                            <span className="text-xs font-medium text-white tabular-nums">
+                              {item.duration} · {item.qualityLabel}
+                            </span>
+                            <span
+                              className="w-9 h-9 rounded-full flex items-center justify-center transition-transform group-hover:scale-105 bg-[#081124]/80 backdrop-blur-md"
                               style={{
-                                backgroundColor: 'rgba(168, 85, 247, 0.18)',
-                                color: '#E9D5FF',
-                                border: '1px solid rgba(192, 132, 252, 0.55)',
+                                border: '1px solid rgba(255, 46, 99, 0.75)',
+                                color: '#FFFFFF',
                               }}
                             >
-                              <Wand2 className="w-3.5 h-3.5" />
-                            </button>
+                              <Play className="w-4 h-4 fill-current ml-0.5" />
+                            </span>
+                          </div>
+                        </button>
+
+                        <div className="p-3.5 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium leading-snug line-clamp-1">
+                                {item.title}
+                              </p>
+                              <p
+                                className="text-xs mt-0.5 tabular-nums truncate"
+                                style={{ color: palette.onSurfaceVariant }}
+                              >
+                                {PLATFORM_LABELS[item.platform]} · {item.sizeLabel} · {item.savedAt}
+                              </p>
+                            </div>
+                            {!selectionMode && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteGalleryItem(item.id)}
+                                aria-label="Удалить из галереи"
+                                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center shrink-0 hover:bg-[#FF2E63]/15 transition-colors"
+                                style={{ color: '#FF2E63' }}
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+
+                          {!selectionMode && (
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openVideoPlayer(item)}
+                                className="flex-1 min-h-[38px] rounded-[12px] px-2.5 text-xs font-semibold flex items-center justify-center gap-1.5"
+                                style={{
+                                  backgroundColor: 'rgba(0, 255, 157, 0.14)',
+                                  color: '#00FF9D',
+                                  border: '1px solid rgba(0, 255, 157, 0.48)',
+                                }}
+                              >
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                                <span>{item.isAudio ? 'Слушать' : 'Смотреть'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleShareTask(item)}
+                                aria-label="Поделиться файлом"
+                                className="min-h-[38px] w-[38px] rounded-[12px] flex items-center justify-center shrink-0"
+                                style={{
+                                  backgroundColor: 'rgba(0, 229, 255, 0.16)',
+                                  color: '#00E5FF',
+                                  border: '1px solid rgba(0, 229, 255, 0.48)',
+                                }}
+                              >
+                                <Share2 className="w-3.5 h-3.5" />
+                              </button>
+                              {!item.isAudio && (
+                                <button
+                                  type="button"
+                                  onClick={() => openMediaTools(item)}
+                                  aria-label="Редактор: сжать, обрезать, звук, скорость, склейка"
+                                  className="min-h-[38px] w-[38px] rounded-[12px] flex items-center justify-center shrink-0"
+                                  style={{
+                                    backgroundColor: 'rgba(168, 85, 247, 0.18)',
+                                    color: '#E9D5FF',
+                                    border: '1px solid rgba(192, 132, 252, 0.55)',
+                                  }}
+                                >
+                                  <Wand2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'editor' && (
+            <div className="space-y-3 pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-[21px] font-bold tracking-tight">Видеостудия</h2>
+                  <p className="text-[11px]" style={{ color: palette.onSurfaceVariant }}>
+                    {studioClips.length === 0
+                      ? 'Локальный монтаж на Media3 · без ИИ-серверов'
+                      : `${studioClips.length} клип(ов) · ${formatSeconds(studioTotalSec)}`}
+                  </p>
+                </div>
+                {studioClips.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleExportStudio}
+                    className="px-3 py-1.5 rounded-[12px] text-xs font-bold flex items-center gap-1.5"
+                    style={{ backgroundColor: palette.primary, color: palette.onPrimary }}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Экспорт {studioExportHeight}</span>
+                  </button>
+                )}
+              </div>
+
+              {studioClips.length === 0 ? (
+                <div
+                  className="rounded-[22px] p-5 text-center space-y-3 backdrop-blur-xl"
+                  style={{
+                    backgroundColor: palette.surface,
+                    border: `1px solid ${palette.outline}`,
+                  }}
+                >
+                  <Wand2 className="w-8 h-8 mx-auto text-[#D8B4FE]" />
+                  <p className="text-sm font-semibold">Собрать ролик на устройстве</p>
+                  <p className="text-xs leading-relaxed" style={{ color: palette.onSurfaceVariant }}>
+                    Разрезка клипов, фильтры, яркость/контраст, текст поверх видео, формат 9:16 и фоновая музыка.
+                  </p>
+                  <div className="space-y-1.5 pt-1 text-left">
+                    <p className="text-[11px] font-medium" style={{ color: palette.onSurfaceVariant }}>
+                      Выберите видео из галереи для старта:
+                    </p>
+                    {completedTasks
+                      .filter((t) => !t.isAudio)
+                      .slice(0, 3)
+                      .map((task) => (
+                        <button
+                          key={task.id}
+                          type="button"
+                          onClick={() => openTaskInStudio(task)}
+                          className="w-full rounded-[14px] p-2 flex items-center gap-2.5 text-left hover:bg-white/5"
+                          style={{
+                            backgroundColor: palette.surfaceLow,
+                            border: '1px solid rgba(255,255,255,0.12)',
+                          }}
+                        >
+                          <img
+                            src={task.thumbnailUrl}
+                            alt={task.title}
+                            referrerPolicy="no-referrer"
+                            className="w-12 h-9 rounded-[8px] object-cover shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-medium truncate">{task.title}</p>
+                            <p className="text-[10px] tabular-nums" style={{ color: palette.primary }}>
+                              {task.duration} · {task.qualityLabel}
+                            </p>
+                          </div>
+                          <Plus className="w-4 h-4 shrink-0" style={{ color: palette.secondary }} />
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Preview Monitor */}
+                  <div
+                    className="rounded-[18px] overflow-hidden"
+                    style={{
+                      backgroundColor: '#040711',
+                      border: `1px solid ${palette.outline}`,
+                    }}
+                  >
+                    <div className="relative h-44 bg-black flex items-center justify-center overflow-hidden">
+                      <div
+                        className="relative h-full w-full flex items-center justify-center overflow-hidden"
+                        style={{
+                          aspectRatio:
+                            studioAspect === '9:16'
+                              ? '9 / 16'
+                              : studioAspect === '1:1'
+                              ? '1 / 1'
+                              : studioAspect === '4:5'
+                              ? '4 / 5'
+                              : undefined,
+                          maxWidth: studioAspect === '9:16' ? '100px' : studioAspect === '1:1' || studioAspect === '4:5' ? '155px' : '100%',
+                        }}
+                      >
+                        {selectedStudioClip && (
+                          <img
+                            src={selectedStudioClip.thumbnailUrl}
+                            alt={selectedStudioClip.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover transition-all duration-200"
+                            style={{
+                              filter: studioCssFilter,
+                              transform: `rotate(${selectedStudioClip.rotation}deg) scale(${studioPlaying ? 1.04 : 1})`,
+                            }}
+                          />
+                        )}
+
+                        {studioWatermark && (
+                          <img
+                            src={studioWatermark.src}
+                            alt={studioWatermark.label}
+                            className={`absolute pointer-events-none object-contain ${
+                              studioWatermark.corner === 'tl'
+                                ? 'top-2 left-2'
+                                : studioWatermark.corner === 'tr'
+                                ? 'top-2 right-2'
+                                : studioWatermark.corner === 'center'
+                                ? 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2'
+                                : studioWatermark.corner === 'bl'
+                                ? 'bottom-2 left-2'
+                                : 'bottom-2 right-2'
+                            }`}
+                            style={{
+                              maxWidth: `${studioWatermark.sizePct}%`,
+                              maxHeight: `${studioWatermark.sizePct}%`,
+                              opacity: studioWatermark.opacity / 100,
+                            }}
+                          />
+                        )}
+
+                        {studioTexts.map((ov) => (
+                          <div
+                            key={ov.id}
+                            className={`absolute left-2 right-2 flex justify-center pointer-events-none ${
+                              ov.position === 'top'
+                                ? 'top-2.5'
+                                : ov.position === 'center'
+                                ? 'top-1/2 -translate-y-1/2'
+                                : 'bottom-2.5'
+                            }`}
+                          >
+                            <span
+                              className="px-2 py-0.5 rounded-md text-xs font-bold text-center"
+                              style={{
+                                color: ov.color,
+                                backgroundColor: ov.hasBg ? 'rgba(6, 11, 24, 0.78)' : 'transparent',
+                              }}
+                            >
+                              {ov.text}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {studioAspect !== 'original' && (
+                        <span
+                          className="absolute top-2 right-2 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-black/70"
+                          style={{ color: palette.primary }}
+                        >
+                          {studioAspect}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="px-3 py-2 flex items-center gap-2 bg-[#070D1D]">
+                      <button
+                        type="button"
+                        onClick={() => setStudioPlaying((p) => !p)}
+                        className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: palette.primary, color: palette.onPrimary }}
+                      >
+                        {studioPlaying ? (
+                          <Pause className="w-3.5 h-3.5 fill-current" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                        )}
+                      </button>
+                      <input
+                        type="range"
+                        min={0}
+                        max={Math.max(1, studioTotalSec)}
+                        value={studioPlayheadSec}
+                        onChange={(e) => setStudioPlayheadSec(Number(e.target.value))}
+                        className="flex-1 h-1.5 cursor-pointer"
+                        style={{ accentColor: palette.primary }}
+                      />
+                      <span className="text-[10px] font-mono tabular-nums" style={{ color: palette.onSurfaceVariant }}>
+                        {formatSeconds(studioPlayheadSec)}/{formatSeconds(studioTotalSec)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Timeline Strip */}
+                  <div
+                    className="rounded-[16px] p-2.5 space-y-2"
+                    style={{
+                      backgroundColor: palette.surfaceLow,
+                      border: '1px solid rgba(0, 255, 157, 0.30)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold">Таймлайн ({studioClips.length})</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const candidate = completedTasks.find((t) => !t.isAudio);
+                          if (candidate) addGalleryClipToStudio(candidate);
+                        }}
+                        className="text-[10px] font-semibold px-2 py-1 rounded-lg flex items-center gap-1"
+                        style={{
+                          backgroundColor: palette.secondaryContainer,
+                          color: palette.secondary,
+                        }}
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Клип</span>
+                      </button>
+                    </div>
+
+                    <div className="flex gap-1.5 overflow-x-auto pb-1 studio-scroll">
+                      {studioClips.map((clip, i) => {
+                        const active = selectedStudioClip?.id === clip.id;
+                        const clipSec = Math.max(1, Math.round((clip.trimEndSec - clip.trimStartSec) / clip.speed));
+                        return (
+                          <button
+                            key={clip.id}
+                            type="button"
+                            onClick={() => setStudioSelectedClipId(clip.id)}
+                            className="shrink-0 w-28 rounded-[10px] p-1.5 flex items-center gap-1.5 text-left"
+                            style={{
+                              backgroundColor: active ? palette.primaryContainer : 'rgba(10, 17, 36, 0.72)',
+                              border: active ? `1px solid ${palette.primary}` : '1px solid rgba(255,255,255,0.12)',
+                            }}
+                          >
+                            <img
+                              src={clip.thumbnailUrl}
+                              alt={clip.title}
+                              referrerPolicy="no-referrer"
+                              className="w-8 h-8 rounded-[6px] object-cover shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[10px] font-semibold truncate">
+                                {i + 1}. {clip.title}
+                              </p>
+                              <p className="text-[9px] tabular-nums" style={{ color: palette.primary }}>
+                                {formatSeconds(clipSec)}
+                                {clip.speed !== 1 ? ` · ${clip.speed}x` : ''}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {studioBgAudioTitle && (
+                      <div
+                        className="rounded-[9px] px-2.5 py-1 flex items-center justify-between text-[10px]"
+                        style={{
+                          backgroundColor: palette.secondaryContainer,
+                          color: palette.secondary,
+                        }}
+                      >
+                        <span className="truncate">Музыка: {studioBgAudioTitle} ({studioBgAudioVolume}%)</span>
+                        <button type="button" onClick={() => setStudioBgAudioTitle(null)}>
+                          <X className="w-3 h-3 text-[#FF2E63]" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Tool Category Pills */}
+                  <div className="flex gap-1.5 overflow-x-auto pb-0.5 studio-scroll">
+                    {[
+                      { id: 'clips' as const, label: 'Клипы', icon: Scissors },
+                      { id: 'text' as const, label: 'Текст', icon: Type },
+                      { id: 'sticker' as const, label: 'Лого', icon: Image },
+                      { id: 'color' as const, label: 'Фильтры', icon: Palette },
+                      { id: 'format' as const, label: 'Формат', icon: Maximize2 },
+                      { id: 'audio' as const, label: 'Музыка', icon: Music },
+                    ].map((tab) => {
+                      const IconC = tab.icon;
+                      const active = studioPanel === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setStudioPanel(tab.id)}
+                          className="px-2.5 py-1.5 rounded-[10px] text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+                          style={{
+                            backgroundColor: active ? palette.primaryContainer : palette.surfaceLow,
+                            color: active ? palette.primary : palette.onSurfaceVariant,
+                            border: active ? `1px solid ${palette.primary}` : '1px solid rgba(255,255,255,0.12)',
+                          }}
+                        >
+                          <IconC className="w-3 h-3" />
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Active Tool Inspector */}
+                  <div
+                    className="rounded-[18px] p-3 space-y-2.5"
+                    style={{
+                      backgroundColor: palette.surface,
+                      border: `1px solid ${palette.outline}`,
+                    }}
+                  >
+                    {studioPanel === 'clips' && selectedStudioClip && (
+                      <>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleSplitStudioClip(selectedStudioClip)}
+                            className="flex-1 min-h-[34px] rounded-[10px] text-[11px] font-semibold flex items-center justify-center gap-1"
+                            style={{
+                              backgroundColor: 'rgba(168,85,247,0.18)',
+                              color: '#E9D5FF',
+                              border: '1px solid rgba(192,132,252,0.55)',
+                            }}
+                          >
+                            <Scissors className="w-3 h-3" />
+                            <span>Разрезать</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStudioClips((prev) =>
+                                prev.map((c) =>
+                                  c.id === selectedStudioClip.id
+                                    ? { ...c, rotation: (c.rotation + 90) % 360 }
+                                    : c
+                                )
+                              )
+                            }
+                            className="px-2.5 min-h-[34px] rounded-[10px] text-[11px] font-semibold flex items-center gap-1"
+                            style={{
+                              backgroundColor: palette.primaryContainer,
+                              color: palette.primary,
+                            }}
+                          >
+                            <RotateCw className="w-3 h-3" />
+                            <span>{selectedStudioClip.rotation}°</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStudioClips((prev) => {
+                                const idx = prev.findIndex((c) => c.id === selectedStudioClip.id);
+                                if (idx <= 0) return prev;
+                                const copy = [...prev];
+                                [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                                return copy;
+                              });
+                            }}
+                            aria-label="Сдвинуть влево"
+                            className="w-8 h-[34px] rounded-[10px] bg-white/10 flex items-center justify-center"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStudioClips((prev) => {
+                                const idx = prev.findIndex((c) => c.id === selectedStudioClip.id);
+                                if (idx < 0 || idx >= prev.length - 1) return prev;
+                                const copy = [...prev];
+                                [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
+                                return copy;
+                              });
+                            }}
+                            aria-label="Сдвинуть вправо"
+                            className="w-8 h-[34px] rounded-[10px] bg-white/10 flex items-center justify-center"
+                          >
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStudioClips((prev) =>
+                                prev.filter((c) => c.id !== selectedStudioClip.id)
+                              )
+                            }
+                            aria-label="Удалить клип"
+                            className="w-8 h-[34px] rounded-[10px] bg-[#FF2E63]/20 text-[#FF2E63] flex items-center justify-center"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="space-y-1">
+                          <p className="text-[10px] tabular-nums" style={{ color: palette.onSurfaceVariant }}>
+                            Обрезка: {formatSeconds(selectedStudioClip.trimStartSec)} — {formatSeconds(selectedStudioClip.trimEndSec)}
+                          </p>
+                          <input
+                            type="range"
+                            min={0}
+                            max={Math.max(1, selectedStudioClip.trimEndSec - 2)}
+                            value={selectedStudioClip.trimStartSec}
+                            onChange={(e) => {
+                              const next = Number(e.target.value);
+                              setStudioClips((prev) =>
+                                prev.map((c) =>
+                                  c.id === selectedStudioClip.id ? { ...c, trimStartSec: next } : c
+                                )
+                              );
+                            }}
+                            className="w-full h-1.5"
+                            style={{ accentColor: '#C084FC' }}
+                          />
+                          <input
+                            type="range"
+                            min={Math.min(selectedStudioClip.originalSec, selectedStudioClip.trimStartSec + 2)}
+                            max={selectedStudioClip.originalSec}
+                            value={selectedStudioClip.trimEndSec}
+                            onChange={(e) => {
+                              const next = Number(e.target.value);
+                              setStudioClips((prev) =>
+                                prev.map((c) =>
+                                  c.id === selectedStudioClip.id ? { ...c, trimEndSec: next } : c
+                                )
+                              );
+                            }}
+                            className="w-full h-1.5"
+                            style={{ accentColor: palette.primary }}
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-5 gap-1">
+                          {[0.5, 1, 1.25, 1.5, 2].map((spd) => {
+                            const active = selectedStudioClip.speed === spd;
+                            return (
+                              <button
+                                key={spd}
+                                type="button"
+                                onClick={() =>
+                                  setStudioClips((prev) =>
+                                    prev.map((c) =>
+                                      c.id === selectedStudioClip.id ? { ...c, speed: spd } : c
+                                    )
+                                  )
+                                }
+                                className="min-h-[30px] rounded-[8px] text-[10px] font-semibold"
+                                style={{
+                                  backgroundColor: active ? palette.primaryContainer : palette.surfaceLow,
+                                  color: active ? palette.primary : palette.onSurface,
+                                  border: active ? `1px solid ${palette.primary}` : '1px solid rgba(255,255,255,0.1)',
+                                }}
+                              >
+                                {spd}x
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+
+                    {studioPanel === 'text' && (
+                      <div className="space-y-2">
+                        <input
+                          type="text"
+                          value={studioDraftText}
+                          onChange={(e) => setStudioDraftText(e.target.value)}
+                          placeholder="Текст поверх видео..."
+                          className="w-full rounded-[10px] px-3 py-2 text-xs outline-none bg-[#060B18] border border-white/15"
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            {['#FFFFFF', '#FFD166', '#00E5FF', '#00FF9D', '#FF2E63'].map((c) => (
+                              <button
+                                key={c}
+                                type="button"
+                                onClick={() => setStudioDraftColor(c)}
+                                className="w-5 h-5 rounded-full border"
+                                style={{
+                                  backgroundColor: c,
+                                  borderColor: studioDraftColor === c ? '#FFFFFF' : 'rgba(255,255,255,0.25)',
+                                }}
+                              />
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setStudioDraftHasBg((b) => !b)}
+                            className="text-[10px] px-2 py-1 rounded-md"
+                            style={{
+                              backgroundColor: studioDraftHasBg ? palette.primaryContainer : palette.surfaceLow,
+                              color: studioDraftHasBg ? palette.primary : palette.onSurfaceVariant,
+                            }}
+                          >
+                            Подложка
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[
+                            { id: 'top' as const, label: 'Сверху' },
+                            { id: 'center' as const, label: 'Центр' },
+                            { id: 'bottom' as const, label: 'Снизу' },
+                          ].map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => setStudioDraftPos(p.id)}
+                              className="min-h-[30px] rounded-[8px] text-[10px] font-semibold"
+                              style={{
+                                backgroundColor: studioDraftPos === p.id ? palette.primaryContainer : palette.surfaceLow,
+                                color: studioDraftPos === p.id ? palette.primary : palette.onSurface,
+                              }}
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!studioDraftText.trim()}
+                          onClick={() => {
+                            if (!studioDraftText.trim()) return;
+                            setStudioTexts((prev) => [
+                              ...prev,
+                              {
+                                id: `txt-${Date.now()}`,
+                                text: studioDraftText.trim(),
+                                color: studioDraftColor,
+                                position: studioDraftPos,
+                                hasBg: studioDraftHasBg,
+                                startSec: 0,
+                                endSec: studioTotalSec,
+                              },
+                            ]);
+                            setStudioDraftText('');
+                          }}
+                          className="w-full min-h-[34px] rounded-[10px] text-xs font-bold disabled:opacity-45"
+                          style={{ backgroundColor: palette.primary, color: palette.onPrimary }}
+                        >
+                          Добавить надпись
+                        </button>
+                        {studioTexts.map((ov) => (
+                          <div key={ov.id} className="flex items-center justify-between text-xs px-2 py-1 rounded-lg bg-white/5">
+                            <span style={{ color: ov.color }}>{ov.text}</span>
+                            <button
+                              type="button"
+                              onClick={() => setStudioTexts((prev) => prev.filter((x) => x.id !== ov.id))}
+                            >
+                              <Trash2 className="w-3.5 h-3.5 text-[#FF2E63]" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {studioPanel === 'sticker' && (
+                      <div className="space-y-2.5">
+                        <input
+                          ref={watermarkInputRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const url = URL.createObjectURL(file);
+                            setStudioWatermark((prev) => ({
+                              src: url,
+                              label: file.name,
+                              corner: prev?.corner || 'tr',
+                              sizePct: prev?.sizePct || 26,
+                              opacity: prev?.opacity || 90,
+                            }));
+                            e.target.value = '';
+                          }}
+                        />
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => watermarkInputRef.current?.click()}
+                            className="min-h-[34px] rounded-[10px] px-2 text-[11px] font-bold flex items-center justify-center gap-1"
+                            style={{ backgroundColor: palette.primary, color: palette.onPrimary }}
+                          >
+                            <Image className="w-3.5 h-3.5 shrink-0" />
+                            <span>Фото / PNG</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStudioWatermark((prev) => ({
+                                src: DEFAULT_WATERMARK_SVG,
+                                label: 'ClipVault Badge',
+                                corner: prev?.corner || 'tr',
+                                sizePct: prev?.sizePct || 28,
+                                opacity: prev?.opacity || 90,
+                              }))
+                            }
+                            className="min-h-[34px] rounded-[10px] px-2 text-[11px] font-semibold"
+                            style={{
+                              backgroundColor: palette.secondaryContainer,
+                              color: palette.secondary,
+                            }}
+                          >
+                            Значок канала
+                          </button>
+                        </div>
+
+                        {studioWatermark ? (
+                          <div className="space-y-2">
+                            <div className="grid grid-cols-5 gap-1">
+                              {[
+                                { id: 'tl' as const, label: '↖' },
+                                { id: 'tr' as const, label: '↗' },
+                                { id: 'center' as const, label: '◎' },
+                                { id: 'bl' as const, label: '↙' },
+                                { id: 'br' as const, label: '↘' },
+                              ].map((c) => (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setStudioWatermark((prev) => (prev ? { ...prev, corner: c.id } : prev))
+                                  }
+                                  className="min-h-[30px] rounded-[8px] text-xs font-bold"
+                                  style={{
+                                    backgroundColor:
+                                      studioWatermark.corner === c.id
+                                        ? palette.primaryContainer
+                                        : palette.surfaceLow,
+                                    color:
+                                      studioWatermark.corner === c.id ? palette.primary : palette.onSurface,
+                                    border:
+                                      studioWatermark.corner === c.id
+                                        ? `1px solid ${palette.primary}`
+                                        : '1px solid rgba(255,255,255,0.1)',
+                                  }}
+                                >
+                                  {c.label}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="space-y-1 text-[10px]" style={{ color: palette.onSurfaceVariant }}>
+                              <div className="flex justify-between">
+                                <span>Размер</span>
+                                <span>{studioWatermark.sizePct}%</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={14}
+                                max={48}
+                                value={studioWatermark.sizePct}
+                                onChange={(e) =>
+                                  setStudioWatermark((prev) =>
+                                    prev ? { ...prev, sizePct: Number(e.target.value) } : prev
+                                  )
+                                }
+                                className="w-full h-1"
+                                style={{ accentColor: palette.primary }}
+                              />
+                              <div className="flex justify-between">
+                                <span>Прозрачность</span>
+                                <span>{studioWatermark.opacity}%</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={20}
+                                max={100}
+                                value={studioWatermark.opacity}
+                                onChange={(e) =>
+                                  setStudioWatermark((prev) =>
+                                    prev ? { ...prev, opacity: Number(e.target.value) } : prev
+                                  )
+                                }
+                                className="w-full h-1"
+                                style={{ accentColor: palette.secondary }}
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setStudioWatermark(null)}
+                              className="w-full min-h-[30px] rounded-[8px] text-[11px] font-semibold bg-[#FF2E63]/18 text-[#FF2E63]"
+                            >
+                              Убрать картинку
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-[11px]" style={{ color: palette.onSurfaceVariant }}>
+                            Наложите PNG-логотип, стикер или водяной знак поверх всего видео.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {studioPanel === 'color' && (
+                      <div className="space-y-2">
+                        <div className="flex gap-1.5 overflow-x-auto pb-1 studio-scroll">
+                          {[
+                            { id: 'none' as const, label: 'Оригинал' },
+                            { id: 'warm' as const, label: 'Тёплый' },
+                            { id: 'cool' as const, label: 'Холодный' },
+                            { id: 'bw' as const, label: 'Ч/Б' },
+                            { id: 'cinema' as const, label: 'Кино' },
+                            { id: 'vivid' as const, label: 'Яркий' },
+                          ].map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => setStudioFilter(f.id)}
+                              className="px-2.5 py-1.5 rounded-[9px] text-[10px] font-semibold shrink-0"
+                              style={{
+                                backgroundColor: studioFilter === f.id ? palette.secondaryContainer : palette.surfaceLow,
+                                color: studioFilter === f.id ? palette.secondary : palette.onSurface,
+                              }}
+                            >
+                              {f.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="space-y-1 text-[10px]" style={{ color: palette.onSurfaceVariant }}>
+                          <div className="flex justify-between"><span>Яркость</span><span>{studioBrightness}%</span></div>
+                          <input type="range" min={-35} max={35} value={studioBrightness} onChange={(e) => setStudioBrightness(Number(e.target.value))} className="w-full h-1" style={{ accentColor: palette.primary }} />
+                          <div className="flex justify-between"><span>Контраст</span><span>{studioContrast}%</span></div>
+                          <input type="range" min={-35} max={45} value={studioContrast} onChange={(e) => setStudioContrast(Number(e.target.value))} className="w-full h-1" style={{ accentColor: palette.secondary }} />
+                          <div className="flex justify-between"><span>Насыщенность</span><span>{studioSaturation}%</span></div>
+                          <input type="range" min={-100} max={60} value={studioSaturation} onChange={(e) => setStudioSaturation(Number(e.target.value))} className="w-full h-1" style={{ accentColor: '#C084FC' }} />
+                        </div>
+                      </div>
+                    )}
+
+                    {studioPanel === 'format' && (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[
+                            { id: 'original' as const, label: 'Исходный' },
+                            { id: '9:16' as const, label: '9:16 Reels' },
+                            { id: '16:9' as const, label: '16:9 YT' },
+                            { id: '1:1' as const, label: '1:1 Квадр.' },
+                            { id: '4:5' as const, label: '4:5 Пост' },
+                          ].map((fmt) => (
+                            <button
+                              key={fmt.id}
+                              type="button"
+                              onClick={() => setStudioAspect(fmt.id)}
+                              className="min-h-[34px] rounded-[10px] text-[11px] font-semibold"
+                              style={{
+                                backgroundColor: studioAspect === fmt.id ? palette.primaryContainer : palette.surfaceLow,
+                                color: studioAspect === fmt.id ? palette.primary : palette.onSurface,
+                                border: studioAspect === fmt.id ? `1px solid ${palette.primary}` : '1px solid rgba(255,255,255,0.1)',
+                              }}
+                            >
+                              {fmt.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 pt-1">
+                          {(['720p', '1080p'] as const).map((q) => (
+                            <button
+                              key={q}
+                              type="button"
+                              onClick={() => setStudioExportHeight(q)}
+                              className="min-h-[32px] rounded-[9px] text-[11px] font-semibold"
+                              style={{
+                                backgroundColor: studioExportHeight === q ? palette.secondaryContainer : palette.surfaceLow,
+                                color: studioExportHeight === q ? palette.secondary : palette.onSurfaceVariant,
+                              }}
+                            >
+                              Экспорт {q} H.264
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {studioPanel === 'audio' && (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setStudioBgAudioTitle('Midnight Rain (M4A)')}
+                            className="min-h-[34px] rounded-[10px] text-[11px] font-semibold"
+                            style={{ backgroundColor: palette.secondaryContainer, color: palette.secondary }}
+                          >
+                            + Трек из ClipVault
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStudioBgAudioTitle('Beat_LoFi_Device.mp3')}
+                            className="min-h-[34px] rounded-[10px] text-[11px] font-semibold"
+                            style={{ backgroundColor: palette.primaryContainer, color: palette.primary }}
+                          >
+                            + Аудио с телефона
+                          </button>
+                        </div>
+                        {studioBgAudioTitle && (
+                          <div className="space-y-1 text-[10px]" style={{ color: palette.onSurfaceVariant }}>
+                            <div className="flex justify-between">
+                              <span>Громкость музыки</span>
+                              <span>{studioBgAudioVolume}%</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              value={studioBgAudioVolume}
+                              onChange={(e) => setStudioBgAudioVolume(Number(e.target.value))}
+                              className="w-full h-1"
+                              style={{ accentColor: palette.secondary }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -1095,7 +2577,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                   }}
                 />
                 <p className="text-xs pt-0.5" style={{ color: palette.onSurfaceVariant }}>
-                  Стекломорфизм и неоновые акценты интерфейса
+                  Стекломорфизм и параметры сохранения
                 </p>
               </div>
 
@@ -1138,9 +2620,40 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                 }}
               >
                 <div>
+                  <p className="text-sm font-medium">Подгонять под VK (H.264)</p>
+                  <p className="text-xs mt-0.5" style={{ color: palette.onSurfaceVariant }}>
+                    Перекодирует VP9/AV1/HEVC/HDR в SDR H.264 MP4 для публикаций в группы VK
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setVkCompatMode((v) => !v)}
+                  className="w-12 h-7 rounded-full p-1 transition-colors shrink-0 flex items-center"
+                  style={{
+                    backgroundColor: vkCompatMode ? palette.primary : '#18243E',
+                    justifyContent: vkCompatMode ? 'flex-end' : 'flex-start',
+                  }}
+                >
+                  <span
+                    className="w-5 h-5 rounded-full block"
+                    style={{
+                      backgroundColor: vkCompatMode ? palette.onPrimary : palette.onSurfaceVariant,
+                    }}
+                  />
+                </button>
+              </div>
+
+              <div
+                className="rounded-[22px] p-4 flex items-center justify-between gap-3 backdrop-blur-xl"
+                style={{
+                  backgroundColor: palette.surface,
+                  border: `1px solid ${palette.outline}`,
+                }}
+              >
+                <div>
                   <p className="text-sm font-medium">Папки по площадкам</p>
                   <p className="text-xs mt-0.5" style={{ color: palette.onSurfaceVariant }}>
-                    Movies/ClipVault/TikTok, Instagram, YouTube
+                    Movies/ClipVault/TikTok, Instagram, VK, Pinterest
                   </p>
                 </div>
                 <button
@@ -1161,6 +2674,50 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                     }}
                   />
                 </button>
+              </div>
+
+              <div
+                className="rounded-[22px] p-4 space-y-2.5 backdrop-blur-xl"
+                style={{
+                  backgroundColor: palette.surface,
+                  border: `1px solid ${palette.outline}`,
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">Движок загрузки (yt-dlp)</p>
+                    <p className="text-[11px] font-mono mt-0.5" style={{ color: palette.secondary }}>
+                      Версия: {ytdlVersion}
+                    </p>
+                  </div>
+                </div>
+                <p className="text-xs" style={{ color: palette.onSurfaceVariant }}>
+                  {ytdlStatus}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={isUpdatingYtdl}
+                    onClick={() => handleUpdateYtdlEngine(false)}
+                    className="min-h-[38px] rounded-[12px] text-[11px] font-bold disabled:opacity-50"
+                    style={{ backgroundColor: palette.secondary, color: palette.onSecondary }}
+                  >
+                    {isUpdatingYtdl ? 'Обновление...' : 'Обновить Stable'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isUpdatingYtdl}
+                    onClick={() => handleUpdateYtdlEngine(true)}
+                    className="min-h-[38px] rounded-[12px] text-[11px] font-semibold disabled:opacity-50"
+                    style={{
+                      backgroundColor: palette.primaryContainer,
+                      color: palette.primary,
+                      border: `1px solid ${palette.outline}`,
+                    }}
+                  >
+                    Nightly (свежий)
+                  </button>
+                </div>
               </div>
 
               <div
@@ -1260,11 +2817,158 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
           </div>
         )}
 
+        {/* Batch Queue ModalBottomSheet */}
+        {batchQueue.length > 0 && (() => {
+          const dupCount = batchQueue.filter((b) => b.isDuplicate).length;
+          const targetCount = batchSkipDupes
+            ? batchQueue.filter((b) => !b.isDuplicate).length
+            : batchQueue.length;
+          return (
+            <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#03060E]/75 backdrop-blur-[4px]">
+              <div
+                className="rounded-t-[28px] px-4 pt-2.5 pb-5 space-y-3 shadow-2xl max-h-[90%] overflow-y-auto studio-scroll backdrop-blur-2xl"
+                style={{
+                  background:
+                    'linear-gradient(180deg, rgba(16, 27, 54, 0.96) 0%, rgba(8, 13, 28, 0.99) 100%)',
+                  borderTop: `1px solid ${palette.primary}`,
+                }}
+              >
+                <div
+                  className="w-10 h-1 rounded-full mx-auto"
+                  style={{
+                    background: `linear-gradient(90deg, ${palette.primary}, ${palette.secondary}, ${palette.danger})`,
+                  }}
+                />
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="font-display text-base font-semibold">
+                      Пакетная загрузка ({batchQueue.length})
+                    </h3>
+                    <p className="text-[11px]" style={{ color: palette.onSurfaceVariant }}>
+                      По 2 ролика одновременно в фоне
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setBatchQueue([])}
+                    aria-label="Закрыть очередь"
+                    className="min-h-[36px] min-w-[36px] rounded-full flex items-center justify-center hover:bg-white/5"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {dupCount > 0 && (
+                  <div
+                    className="rounded-[14px] px-3 py-2 flex items-center justify-between gap-2"
+                    style={{
+                      backgroundColor: 'rgba(255, 183, 3, 0.14)',
+                      border: '1px solid rgba(255, 183, 3, 0.55)',
+                    }}
+                  >
+                    <span className="text-[11px] font-medium text-[#FFD166]">
+                      Пропускать дубликаты ({dupCount})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setBatchSkipDupes((v) => !v)}
+                      className="text-[11px] font-bold px-2.5 py-1 rounded-lg"
+                      style={{
+                        backgroundColor: batchSkipDupes ? '#00FF9D' : 'rgba(255,255,255,0.12)',
+                        color: batchSkipDupes ? '#021C11' : '#FFFFFF',
+                      }}
+                    >
+                      {batchSkipDupes ? 'Да' : 'Нет'}
+                    </button>
+                  </div>
+                )}
+
+                <div className="space-y-1.5 max-h-44 overflow-y-auto studio-scroll">
+                  {batchQueue.map((item, idx) => (
+                    <div
+                      key={item.url}
+                      className="rounded-[12px] px-3 py-2 flex items-center justify-between gap-2"
+                      style={{
+                        backgroundColor: palette.surfaceLow,
+                        border: item.isDuplicate
+                          ? '1px solid rgba(255, 183, 3, 0.5)'
+                          : '1px solid rgba(255, 255, 255, 0.1)',
+                      }}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-bold" style={{ color: palette.primary }}>
+                            {idx + 1}. {PLATFORM_LABELS[item.platform]}
+                          </span>
+                          {item.isDuplicate && (
+                            <span className="text-[10px] font-semibold text-[#FFD166]">
+                              {batchSkipDupes ? 'пропустится' : 'повторно'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] font-mono truncate" style={{ color: palette.onSurfaceVariant }}>
+                          {item.url}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBatchQueue((prev) => prev.filter((x) => x.url !== item.url))
+                        }
+                        className="p-1 text-[#FF2E63]"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[
+                    { id: '2160p', label: '4K' },
+                    { id: '1080p', label: '1080p' },
+                    { id: '720p', label: '720p' },
+                    { id: 'audio', label: 'M4A' },
+                  ].map((q) => {
+                    const active = batchQualityId === q.id;
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => setBatchQualityId(q.id)}
+                        className="min-h-[34px] rounded-[10px] text-[11px] font-semibold"
+                        style={{
+                          backgroundColor: active ? palette.primaryContainer : palette.surfaceLow,
+                          color: active ? palette.primary : palette.onSurface,
+                          border: active ? `1px solid ${palette.primary}` : '1px solid rgba(255,255,255,0.1)',
+                        }}
+                      >
+                        {q.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={targetCount === 0}
+                  onClick={handleStartBatchDownload}
+                  className="w-full min-h-[46px] rounded-[14px] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-45"
+                  style={{ backgroundColor: palette.primary, color: palette.onPrimary }}
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{targetCount > 0 ? `Скачать все (${targetCount})` : 'Нет новых ссылок'}</span>
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Frosted Glass Clipboard ModalBottomSheet */}
         {sheetOpen && (
           <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#03060E]/70 backdrop-blur-[4px]">
             <div
-              className="rounded-t-[28px] px-4 pt-2.5 pb-5 space-y-3.5 shadow-2xl max-h-[92%] overflow-y-auto studio-scroll backdrop-blur-2xl"
+              className="rounded-t-[28px] px-4 pt-2.5 pb-5 space-y-3 shadow-2xl max-h-[92%] overflow-y-auto studio-scroll backdrop-blur-2xl"
               style={{
                 background:
                   'linear-gradient(180deg, rgba(16, 27, 54, 0.94) 0%, rgba(8, 13, 28, 0.98) 100%)',
@@ -1389,6 +3093,36 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                         {inspectedVideo.duration}
                       </p>
                     </div>
+                  </div>
+
+                  {/* Cover & Subtitles Quick Export */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveCover(inspectedVideo.platform)}
+                      className="min-h-[38px] rounded-[12px] text-[11px] font-semibold flex items-center justify-center gap-1.5"
+                      style={{
+                        backgroundColor: 'rgba(0, 229, 255, 0.12)',
+                        color: palette.primary,
+                        border: '1px solid rgba(0, 229, 255, 0.42)',
+                      }}
+                    >
+                      <Image className="w-3.5 h-3.5" />
+                      <span>Обложка JPG</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveSubtitles(inspectedVideo.platform)}
+                      className="min-h-[38px] rounded-[12px] text-[11px] font-semibold flex items-center justify-center gap-1.5"
+                      style={{
+                        backgroundColor: 'rgba(0, 255, 157, 0.12)',
+                        color: palette.secondary,
+                        border: '1px solid rgba(0, 255, 157, 0.42)',
+                      }}
+                    >
+                      <Captions className="w-3.5 h-3.5" />
+                      <span>Субтитры SRT</span>
+                    </button>
                   </div>
 
                   <div
@@ -1652,9 +3386,38 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                       }}
                     >
                       <Wand2 className="w-3.5 h-3.5" />
-                      <span>Сжать / Обрезка</span>
+                      <span>Редактор</span>
                     </button>
                   )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSaveCover(playerTask.platform)}
+                    className="min-h-[38px] rounded-[12px] text-[11px] font-semibold flex items-center justify-center gap-1.5"
+                    style={{
+                      backgroundColor: 'rgba(0, 229, 255, 0.12)',
+                      color: palette.primary,
+                      border: '1px solid rgba(0, 229, 255, 0.42)',
+                    }}
+                  >
+                    <Image className="w-3.5 h-3.5" />
+                    <span>Обложка JPG</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSaveSubtitles(playerTask.platform)}
+                    className="min-h-[38px] rounded-[12px] text-[11px] font-semibold flex items-center justify-center gap-1.5"
+                    style={{
+                      backgroundColor: 'rgba(0, 255, 157, 0.12)',
+                      color: palette.secondary,
+                      border: '1px solid rgba(0, 255, 157, 0.42)',
+                    }}
+                  >
+                    <Captions className="w-3.5 h-3.5" />
+                    <span>Субтитры SRT</span>
+                  </button>
                 </div>
 
                 <div
@@ -1740,7 +3503,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         {toolTargetTask && (
           <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#03060E]/70 backdrop-blur-[4px]">
             <div
-              className="rounded-t-[28px] px-4 pt-2.5 pb-5 space-y-3 border-t max-h-[86%] overflow-y-auto studio-scroll backdrop-blur-2xl"
+              className="rounded-t-[28px] px-4 pt-2.5 pb-5 space-y-2.5 border-t max-h-[88%] overflow-y-auto studio-scroll backdrop-blur-2xl"
               style={{
                 backgroundColor: palette.surfaceHigh,
                 borderColor: 'rgba(192, 132, 252, 0.45)',
@@ -1754,7 +3517,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
               />
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <h3 className="font-display text-sm font-semibold">Локальная обработка</h3>
+                  <h3 className="font-display text-sm font-semibold">Локальный редактор (Media3)</h3>
                   <p className="text-[11px] truncate" style={{ color: palette.onSurfaceVariant }}>
                     {toolTargetTask.title} · {toolTargetTask.sizeLabel}
                   </p>
@@ -1768,11 +3531,25 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                 </button>
               </div>
 
+              <button
+                type="button"
+                onClick={() => openTaskInStudio(toolTargetTask)}
+                className="w-full min-h-[42px] rounded-[14px] text-xs font-bold flex items-center justify-center gap-1.5"
+                style={{
+                  backgroundColor: 'rgba(168, 85, 247, 0.24)',
+                  color: '#F3E8FF',
+                  border: '1px solid #C084FC',
+                }}
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                <span>Открыть в Видеостудии (таймлайн, фильтры, текст)</span>
+              </button>
+
               <div className="space-y-2">
                 <button
                   type="button"
                   onClick={() => setToolAction('compress')}
-                  className="w-full rounded-[14px] p-3 text-left flex items-center gap-2.5"
+                  className="w-full rounded-[14px] p-2.5 text-left flex items-center gap-2.5"
                   style={{
                     backgroundColor:
                       toolAction === 'compress' ? palette.primaryContainer : palette.surfaceLow,
@@ -1784,9 +3561,9 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                 >
                   <Wand2 className="w-4 h-4 shrink-0" style={{ color: palette.primary }} />
                   <div>
-                    <p className="text-xs font-semibold">Сжать для отправки (720p MP4)</p>
+                    <p className="text-xs font-semibold">Сжать для отправки (720p H.264)</p>
                     <p className="text-[10px]" style={{ color: palette.onSurfaceVariant }}>
-                      Уменьшает вес видео под Telegram и WhatsApp
+                      Оптимизация под VK, Telegram и мессенджеры
                     </p>
                   </div>
                 </button>
@@ -1794,7 +3571,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                 <button
                   type="button"
                   onClick={() => setToolAction('trim')}
-                  className="w-full rounded-[14px] p-3 text-left flex items-center gap-2.5"
+                  className="w-full rounded-[14px] p-2.5 text-left flex items-center gap-2.5"
                   style={{
                     backgroundColor:
                       toolAction === 'trim' ? 'rgba(192,132,252,0.18)' : palette.surfaceLow,
@@ -1851,8 +3628,153 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => setToolAction('mute')}
+                  className="w-full rounded-[14px] p-2.5 text-left flex items-center gap-2.5"
+                  style={{
+                    backgroundColor:
+                      toolAction === 'mute' ? 'rgba(255,46,99,0.18)' : palette.surfaceLow,
+                    border:
+                      toolAction === 'mute'
+                        ? '1px solid rgba(255,46,99,0.75)'
+                        : '1px solid rgba(255,255,255,0.1)',
+                  }}
+                >
+                  <VolumeX className="w-4 h-4 shrink-0 text-[#FF2E63]" />
+                  <div>
+                    <p className="text-xs font-semibold">Убрать звук (без аудио)</p>
+                    <p className="text-[10px]" style={{ color: palette.onSurfaceVariant }}>
+                      Чистый видеоряд без аудиодорожки
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setToolAction('speed')}
+                  className="w-full rounded-[14px] p-2.5 text-left flex items-center gap-2.5"
+                  style={{
+                    backgroundColor:
+                      toolAction === 'speed' ? 'rgba(56,189,248,0.18)' : palette.surfaceLow,
+                    border:
+                      toolAction === 'speed'
+                        ? '1px solid #38BDF8'
+                        : '1px solid rgba(255,255,255,0.1)',
+                  }}
+                >
+                  <Gauge className="w-4 h-4 shrink-0 text-[#38BDF8]" />
+                  <div>
+                    <p className="text-xs font-semibold">Изменить скорость (0.5x – 2.0x)</p>
+                    <p className="text-[10px]" style={{ color: palette.onSurfaceVariant }}>
+                      Ускорение или замедление с сохранением звука
+                    </p>
+                  </div>
+                </button>
+
+                {toolAction === 'speed' && (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[0.5, 1.25, 1.5, 2.0].map((spd) => {
+                      const active = speedMultiplier === spd;
+                      return (
+                        <button
+                          key={spd}
+                          type="button"
+                          onClick={() => setSpeedMultiplier(spd)}
+                          className="min-h-[34px] rounded-[10px] text-xs font-semibold"
+                          style={{
+                            backgroundColor: active
+                              ? 'rgba(56,189,248,0.24)'
+                              : palette.surfaceLow,
+                            color: active ? '#7DD3FC' : palette.onSurface,
+                            border: active
+                              ? '1px solid #38BDF8'
+                              : '1px solid rgba(255,255,255,0.10)',
+                          }}
+                        >
+                          {spd}x
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setToolAction('concat')}
+                  disabled={availableConcatClips.length === 0}
+                  className="w-full rounded-[14px] p-2.5 text-left flex items-center gap-2.5 disabled:opacity-45"
+                  style={{
+                    backgroundColor:
+                      toolAction === 'concat' ? 'rgba(255,183,3,0.18)' : palette.surfaceLow,
+                    border:
+                      toolAction === 'concat'
+                        ? '1px solid #FFB703'
+                        : '1px solid rgba(255,255,255,0.1)',
+                  }}
+                >
+                  <Layers className="w-4 h-4 shrink-0 text-[#FFB703]" />
+                  <div>
+                    <p className="text-xs font-semibold">Склеить 2–3 клипа в один</p>
+                    <p className="text-[10px]" style={{ color: palette.onSurfaceVariant }}>
+                      Объединяет текущий ролик с другими видео из галереи
+                    </p>
+                  </div>
+                </button>
+
+                {toolAction === 'concat' && (
+                  <div
+                    className="rounded-[14px] p-2.5 space-y-1.5"
+                    style={{
+                      backgroundColor: palette.surfaceLow,
+                      border: '1px solid rgba(255,183,3,0.45)',
+                    }}
+                  >
+                    <p className="text-[10px] font-semibold text-[#FFD166] truncate">
+                      1. {toolTargetTask.title}
+                    </p>
+                    {availableConcatClips.map((clip) => {
+                      const idx = concatClipIds.indexOf(clip.id);
+                      const checked = idx >= 0;
+                      return (
+                        <button
+                          key={clip.id}
+                          type="button"
+                          onClick={() => {
+                            setConcatClipIds((prev) =>
+                              checked
+                                ? prev.filter((x) => x !== clip.id)
+                                : prev.length < 2
+                                ? [...prev, clip.id]
+                                : prev
+                            );
+                          }}
+                          className="w-full rounded-[10px] px-2.5 py-1.5 flex items-center justify-between gap-2 text-left text-[11px]"
+                          style={{
+                            backgroundColor: checked
+                              ? 'rgba(255,183,3,0.20)'
+                              : 'rgba(255,255,255,0.04)',
+                            border: checked
+                              ? '1px solid rgba(255,183,3,0.65)'
+                              : '1px solid rgba(255,255,255,0.08)',
+                          }}
+                        >
+                          <span className="truncate">
+                            {checked ? `${idx + 2}. ${clip.title}` : clip.title}
+                          </span>
+                          {checked ? (
+                            <CheckSquare className="w-3.5 h-3.5 text-[#FFB703] shrink-0" />
+                          ) : (
+                            <Square className="w-3.5 h-3.5 text-white/50 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <button
+                  type="button"
                   onClick={() => setToolAction('audio')}
-                  className="w-full rounded-[14px] p-3 text-left flex items-center gap-2.5"
+                  className="w-full rounded-[14px] p-2.5 text-left flex items-center gap-2.5"
                   style={{
                     backgroundColor:
                       toolAction === 'audio' ? palette.secondaryContainer : palette.surfaceLow,
@@ -1875,7 +3797,8 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
               <button
                 type="button"
                 onClick={handleApplyMediaTool}
-                className="w-full min-h-[46px] rounded-[14px] text-xs font-bold"
+                disabled={toolAction === 'concat' && concatClipIds.length === 0}
+                className="w-full min-h-[46px] rounded-[14px] text-xs font-bold disabled:opacity-45"
                 style={{
                   backgroundColor: palette.primary,
                   color: palette.onPrimary,
@@ -1891,7 +3814,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
       {/* Neon Glass Bottom NavigationBar */}
       <nav
         aria-label="Навигация приложения"
-        className="relative z-10 grid grid-cols-3 px-2 pt-2 pb-4 backdrop-blur-xl"
+        className="relative z-10 grid grid-cols-4 px-1.5 pt-2 pb-4 backdrop-blur-xl"
         style={{
           backgroundColor: 'rgba(8, 14, 28, 0.88)',
           borderTop: '1px solid rgba(0, 229, 255, 0.25)',
@@ -1900,9 +3823,10 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         {[
           { id: 'downloads' as const, label: 'Загрузки', icon: Download, color: '#00E5FF' },
           { id: 'gallery' as const, label: 'Галерея', icon: FolderOpen, color: '#00FF9D' },
+          { id: 'editor' as const, label: 'Редактор', icon: Wand2, color: '#D8B4FE' },
           { id: 'settings' as const, label: 'Тема', icon: SlidersHorizontal, color: '#FF2E63' },
         ].map((tab) => {
-          const Icon = tab.icon;
+          const IconComp = tab.icon;
           const active = activeTab === tab.id;
           return (
             <button
@@ -1915,17 +3839,17 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
               className="flex flex-col items-center justify-center gap-1 min-h-[48px]"
             >
               <span
-                className="px-4 py-1 rounded-full transition-colors"
+                className="px-3 py-1 rounded-full transition-colors"
                 style={{
                   backgroundColor: active ? `${tab.color}24` : 'transparent',
                   color: active ? tab.color : palette.onSurfaceVariant,
                   border: active ? `1px solid ${tab.color}55` : '1px solid transparent',
                 }}
               >
-                <Icon className="w-4 h-4" />
+                <IconComp className="w-4 h-4" />
               </span>
               <span
-                className="text-[11px] font-medium whitespace-nowrap"
+                className="text-[10px] font-medium whitespace-nowrap"
                 style={{
                   color: active ? tab.color : palette.onSurfaceVariant,
                 }}

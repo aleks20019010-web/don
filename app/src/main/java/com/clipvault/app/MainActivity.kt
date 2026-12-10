@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Tune
@@ -44,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import com.clipvault.app.data.VideoQuality
 import com.clipvault.app.ui.DownloadTaskUi
 import com.clipvault.app.ui.MainViewModel
+import com.clipvault.app.ui.screens.BatchQueueBottomSheet
 import com.clipvault.app.ui.screens.ClipboardPromptSheet
+import com.clipvault.app.ui.screens.EditorScreen
 import com.clipvault.app.ui.screens.GalleryScreen
 import com.clipvault.app.ui.screens.HomeScreen
 import com.clipvault.app.ui.screens.InAppVideoPlayerSheet
@@ -163,11 +166,30 @@ class MainActivity : ComponentActivity() {
                                     NavigationBarItem(
                                         selected = selectedTab == 2,
                                         onClick = { selectedTab = 2 },
+                                        icon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null) },
+                                        label = {
+                                            Text(
+                                                "Редактор",
+                                                fontWeight = if (selectedTab == 2) FontWeight.SemiBold else FontWeight.Normal,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = Color(0xFFD8B4FE),
+                                            selectedTextColor = Color(0xFFD8B4FE),
+                                            indicatorColor = Color(0x28A855F7),
+                                            unselectedIconColor = NeonTokens.TextSecondary,
+                                            unselectedTextColor = NeonTokens.TextSecondary
+                                        )
+                                    )
+                                    NavigationBarItem(
+                                        selected = selectedTab == 3,
+                                        onClick = { selectedTab = 3 },
                                         icon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
                                         label = {
                                             Text(
                                                 "Тема",
-                                                fontWeight = if (selectedTab == 2) FontWeight.SemiBold else FontWeight.Normal
+                                                fontWeight = if (selectedTab == 3) FontWeight.SemiBold else FontWeight.Normal
                                             )
                                         },
                                         colors = NavigationBarItemDefaults.colors(
@@ -182,6 +204,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     ) { innerPadding ->
+                        val completedTasks = state.tasks.filter { it.isCompleted }
                         when (selectedTab) {
                             0 -> HomeScreen(
                                 state = state,
@@ -195,20 +218,56 @@ class MainActivity : ComponentActivity() {
                                 onDeleteTask = viewModel::deleteTask
                             )
                             1 -> GalleryScreen(
-                                tasks = state.tasks.filter { it.isCompleted },
+                                tasks = completedTasks,
                                 organizeByPlatform = state.organizeByPlatform,
                                 modifier = Modifier.padding(innerPadding),
                                 onOpenPlayer = viewModel::openPlayer,
                                 onShareTask = ::shareTaskMedia,
                                 onOpenMediaTools = viewModel::openMediaTools,
-                                onDeleteTask = viewModel::deleteTask
+                                onDeleteTask = viewModel::deleteTask,
+                                onBulkDeleteTasks = viewModel::deleteTasks
+                            )
+                            2 -> EditorScreen(
+                                project = state.studioProject,
+                                selectedClipId = state.studioSelectedClipId,
+                                galleryTasks = completedTasks,
+                                isExporting = state.isExportingStudio,
+                                exportProgress = state.studioExportProgress,
+                                mediaTools = viewModel.mediaToolsEngine,
+                                modifier = Modifier.padding(innerPadding),
+                                onSelectClip = viewModel::selectStudioClip,
+                                onAddGalleryClip = viewModel::addGalleryClipToStudio,
+                                onAddPhoneVideoUri = viewModel::addPhoneVideoToStudio,
+                                onUpdateClip = viewModel::updateStudioClip,
+                                onSplitClipAt = viewModel::splitStudioClipAt,
+                                onMoveClip = viewModel::moveStudioClip,
+                                onRemoveClip = viewModel::removeStudioClip,
+                                onUpdateProject = viewModel::updateStudioProject,
+                                onAddTextOverlay = viewModel::addStudioTextOverlay,
+                                onRemoveTextOverlay = viewModel::removeStudioTextOverlay,
+                                onSetBgAudioUri = viewModel::setStudioBgAudio,
+                                onExportProject = viewModel::exportStudioProject
                             )
                             else -> SettingsScreen(
                                 state = state,
                                 modifier = Modifier.padding(innerPadding),
                                 onToggleAutoClipboard = viewModel::setAutoDetectClipboard,
                                 onToggleOrganizeByPlatform = viewModel::setOrganizeByPlatform,
+                                onToggleVkCompatibility = viewModel::setVkCompatibilityMode,
+                                onUpdateYtdlEngine = viewModel::updateExtractorEngine,
                                 onSelectSeed = viewModel::setThemeSeed
+                            )
+                        }
+
+                        if (state.batchQueueLinks.isNotEmpty()) {
+                            BatchQueueBottomSheet(
+                                links = state.batchQueueLinks,
+                                duplicateUrls = state.batchDuplicateUrls,
+                                selectedQuality = state.batchSelectedQuality,
+                                onSelectQuality = viewModel::selectBatchQuality,
+                                onRemoveLink = viewModel::removeLinkFromBatch,
+                                onStartBatch = viewModel::startBatchDownloads,
+                                onDismiss = viewModel::dismissBatchPrompt
                             )
                         }
 
@@ -217,10 +276,13 @@ class MainActivity : ComponentActivity() {
                                 link = detectedLink,
                                 metadata = state.clipboardMetadata,
                                 isLoading = state.isLoadingMetadata,
+                                isSavingExtraAsset = state.isSavingExtraAsset,
                                 duplicateTask = state.duplicateMatchTask,
                                 selectedQuality = state.selectedQuality,
                                 onSelectQuality = viewModel::selectQuality,
                                 onOpenExisting = viewModel::openDuplicateInPlayer,
+                                onSaveCover = viewModel::saveCoverFromPrompt,
+                                onSaveSubtitles = viewModel::saveSubtitlesFromPrompt,
                                 onConfirmDownload = viewModel::startDownloadFromPrompt,
                                 onDismiss = viewModel::dismissClipboardPrompt
                             )
@@ -229,8 +291,19 @@ class MainActivity : ComponentActivity() {
                         state.activePlayerTask?.let { playerTask ->
                             InAppVideoPlayerSheet(
                                 task = playerTask,
+                                isSavingExtraAsset = state.isSavingExtraAsset,
                                 onShareTask = ::shareTaskMedia,
                                 onOpenMediaTools = viewModel::openMediaTools,
+                                onSaveCover = {
+                                    viewModel.saveCoverImage(
+                                        playerTask.thumbnailUrl,
+                                        playerTask.title,
+                                        playerTask.platform
+                                    )
+                                },
+                                onSaveSubtitles = playerTask.sourceLink?.let { link ->
+                                    { viewModel.saveSubtitles(link, playerTask.title) }
+                                },
                                 onDeleteTask = viewModel::deleteTask,
                                 onDismiss = viewModel::closePlayer
                             )
@@ -239,12 +312,28 @@ class MainActivity : ComponentActivity() {
                         state.mediaToolTargetTask?.let { toolTask ->
                             MediaToolsBottomSheet(
                                 task = toolTask,
+                                availableClips = completedTasks.filter {
+                                    it.id != toolTask.id &&
+                                        it.galleryUri != null &&
+                                        it.quality != VideoQuality.AUDIO_M4A
+                                },
                                 stats = state.mediaToolStats,
                                 isProcessing = state.isProcessingMediaTool,
                                 progress = state.mediaToolProgress,
                                 statusLabel = state.mediaToolLabel,
-                                onRunTool = { action, startMs, endMs ->
-                                    viewModel.runMediaTool(toolTask, action, startMs, endMs)
+                                onOpenInStudio = {
+                                    viewModel.openTaskInStudio(toolTask)
+                                    selectedTab = 2
+                                },
+                                onRunTool = { action, startMs, endMs, speed, extraUris ->
+                                    viewModel.runMediaTool(
+                                        task = toolTask,
+                                        action = action,
+                                        trimStartMs = startMs,
+                                        trimEndMs = endMs,
+                                        speedMultiplier = speed,
+                                        extraClipUris = extraUris
+                                    )
                                 },
                                 onDismiss = viewModel::closeMediaTools
                             )
@@ -261,14 +350,16 @@ class MainActivity : ComponentActivity() {
             return
         }
         val mimeType = if (task.quality == VideoQuality.AUDIO_M4A) "audio/mp4" else "video/mp4"
+
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, task.title)
+            putExtra(Intent.EXTRA_TEXT, task.title)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+
         runCatching {
-            startActivity(Intent.createChooser(shareIntent, "Отправить видео"))
+            startActivity(Intent.createChooser(shareIntent, "Поделиться файлом"))
         }.onFailure {
             Toast.makeText(this, "Не удалось открыть меню отправки", Toast.LENGTH_SHORT).show()
         }
@@ -276,7 +367,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // Android 10–15 требует фокус окна и небольшую паузу после возврата из другого приложения
         window.decorView.removeCallbacks(focusClipboardCheck)
         if (hasFocus) {
             window.decorView.postDelayed(focusClipboardCheck, 150L)

@@ -7,10 +7,13 @@ import android.net.Uri
 enum class VideoPlatform(val displayName: String, val folderName: String) {
     YOUTUBE("YouTube", "YouTube"),
     INSTAGRAM("Instagram", "Instagram"),
-    RUTUBE("Rutube", "Rutube"),
     TIKTOK("TikTok", "TikTok"),
     VK("VK Видео", "VK"),
-    X("X (Twitter)", "X")
+    X("X (Twitter)", "X"),
+    RUTUBE("Rutube", "Rutube"),
+    PINTEREST("Pinterest", "Pinterest"),
+    REDDIT("Reddit", "Reddit"),
+    TWITCH("Twitch", "Twitch")
 }
 
 data class DetectedVideoLink(
@@ -22,6 +25,7 @@ data class DetectedVideoLink(
 
 sealed interface ClipboardInspectResult {
     data class Found(val link: DetectedVideoLink) : ClipboardInspectResult
+    data class FoundBatch(val links: List<DetectedVideoLink>) : ClipboardInspectResult
     data class Unsupported(val text: String) : ClipboardInspectResult
     data object Empty : ClipboardInspectResult
 }
@@ -30,20 +34,32 @@ class ClipboardLinkMonitor(private val context: Context) {
 
     private var lastHandledUrl: String? = null
 
-    fun inspectClipboardIfFresh(): DetectedVideoLink? {
+    fun inspectClipboardIfFresh(): ClipboardInspectResult? {
         val result = readAndParseClipboard()
-        val found = (result as? ClipboardInspectResult.Found)?.link ?: return null
-        if (found.canonicalUrl == lastHandledUrl) {
-            return null
+        return when (result) {
+            is ClipboardInspectResult.Found -> {
+                if (result.link.canonicalUrl == lastHandledUrl) return null
+                lastHandledUrl = result.link.canonicalUrl
+                result
+            }
+            is ClipboardInspectResult.FoundBatch -> {
+                val signature = result.links.joinToString("|") { it.canonicalUrl }
+                if (signature == lastHandledUrl) return null
+                lastHandledUrl = signature
+                result
+            }
+            else -> null
         }
-        lastHandledUrl = found.canonicalUrl
-        return found
     }
 
     fun inspectClipboardForce(): ClipboardInspectResult {
         val result = readAndParseClipboard()
-        if (result is ClipboardInspectResult.Found) {
-            lastHandledUrl = result.link.canonicalUrl
+        when (result) {
+            is ClipboardInspectResult.Found -> lastHandledUrl = result.link.canonicalUrl
+            is ClipboardInspectResult.FoundBatch -> {
+                lastHandledUrl = result.links.joinToString("|") { it.canonicalUrl }
+            }
+            else -> Unit
         }
         return result
     }
@@ -75,11 +91,15 @@ class ClipboardLinkMonitor(private val context: Context) {
 
         if (candidates.isEmpty()) return ClipboardInspectResult.Empty
 
-        for (candidate in candidates) {
-            val link = extractSupportedLink(candidate)
-            if (link != null) {
-                return ClipboardInspectResult.Found(link)
-            }
+        val allLinks = candidates
+            .flatMap { extractAllSupportedLinks(it) }
+            .distinctBy { it.canonicalUrl }
+
+        if (allLinks.size >= 2) {
+            return ClipboardInspectResult.FoundBatch(allLinks)
+        }
+        if (allLinks.size == 1) {
+            return ClipboardInspectResult.Found(allLinks.first())
         }
 
         val firstText = candidates.firstOrNull()?.trim().orEmpty()
@@ -92,14 +112,25 @@ class ClipboardLinkMonitor(private val context: Context) {
 
     companion object {
         private val URL_REGEX = Regex(
-            """(?:https?://)?(?:www\.|m\.|music\.|vm\.|vt\.|mobile\.)?(?:youtube\.com|youtu\.be|instagram\.com|rutube\.ru|tiktok\.com|vk\.com|vk\.ru|vkvideo\.ru|x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com)/[^\s"<>]+""",
+            """(?:https?://)?(?:www\.|m\.|music\.|vm\.|vt\.|mobile\.|old\.|new\.|ru\.|v\.|clips\.)?(?:youtube\.com|youtu\.be|instagram\.com|rutube\.ru|tiktok\.com|vk\.com|vk\.ru|vkvideo\.ru|x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|pinterest\.com|pinterest\.[a-z]{2,3}|pin\.it|reddit\.com|redd\.it|v\.redd\.it|twitch\.tv)/[^\s"<>]+""",
             RegexOption.IGNORE_CASE
         )
 
         private val VK_ID_REGEX = Regex("""(video|clip)(-?\d+_\d+)""", RegexOption.IGNORE_CASE)
 
+        fun extractAllSupportedLinks(input: String): List<DetectedVideoLink> {
+            return URL_REGEX.findAll(input)
+                .mapNotNull { parseMatchedUrl(it.value) }
+                .distinctBy { it.canonicalUrl }
+                .toList()
+        }
+
         fun extractSupportedLink(input: String): DetectedVideoLink? {
             val rawMatch = URL_REGEX.find(input)?.value ?: return null
+            return parseMatchedUrl(rawMatch)
+        }
+
+        private fun parseMatchedUrl(rawMatch: String): DetectedVideoLink? {
             val cleaned = rawMatch.trimEnd('.', ',', ';', '!', '?', ')', ']', '"', '\'')
             val normalized = if (cleaned.startsWith("http://", ignoreCase = true) ||
                 cleaned.startsWith("https://", ignoreCase = true)
@@ -236,6 +267,69 @@ class ClipboardLinkMonitor(private val context: Context) {
                         canonicalUrl = "https://x.com/i/status/$statusId",
                         platform = VideoPlatform.X,
                         videoId = statusId
+                    )
+                }
+                host == "pin.it" || host.contains("pinterest.") -> {
+                    val segs = uri.pathSegments
+                    if (segs.isEmpty()) return null
+                    if (host == "pin.it") {
+                        val code = segs.firstOrNull()?.takeIf { it.isNotBlank() } ?: return null
+                        return DetectedVideoLink(
+                            rawUrl = normalized,
+                            canonicalUrl = "https://pin.it/$code",
+                            platform = VideoPlatform.PINTEREST,
+                            videoId = code
+                        )
+                    }
+                    val pinIdx = segs.indexOf("pin")
+                    val pinId = if (pinIdx >= 0 && pinIdx + 1 < segs.size) segs[pinIdx + 1] else return null
+                    DetectedVideoLink(
+                        rawUrl = normalized,
+                        canonicalUrl = "https://www.pinterest.com/pin/$pinId/",
+                        platform = VideoPlatform.PINTEREST,
+                        videoId = pinId
+                    )
+                }
+                host == "redd.it" || host == "v.redd.it" || host.endsWith("reddit.com") -> {
+                    val segs = uri.pathSegments
+                    if (segs.isEmpty()) return null
+                    if (host == "redd.it" || host == "v.redd.it") {
+                        val id = segs.firstOrNull()?.takeIf { it.isNotBlank() } ?: return null
+                        return DetectedVideoLink(
+                            rawUrl = normalized,
+                            canonicalUrl = "https://$host/$id",
+                            platform = VideoPlatform.REDDIT,
+                            videoId = id
+                        )
+                    }
+                    val commentsIdx = segs.indexOf("comments")
+                    val shareIdx = segs.indexOf("s")
+                    val id = when {
+                        commentsIdx >= 0 && commentsIdx + 1 < segs.size -> segs[commentsIdx + 1]
+                        shareIdx >= 0 && shareIdx + 1 < segs.size -> segs[shareIdx + 1]
+                        else -> return null
+                    }
+                    DetectedVideoLink(
+                        rawUrl = normalized,
+                        canonicalUrl = normalized.substringBefore("?"),
+                        platform = VideoPlatform.REDDIT,
+                        videoId = id
+                    )
+                }
+                host == "clips.twitch.tv" || host.endsWith("twitch.tv") -> {
+                    val segs = uri.pathSegments
+                    if (segs.isEmpty()) return null
+                    val clipIdx = segs.indexOf("clip")
+                    val slug = when {
+                        host == "clips.twitch.tv" -> segs.firstOrNull()
+                        clipIdx >= 0 && clipIdx + 1 < segs.size -> segs[clipIdx + 1]
+                        else -> null
+                    }?.takeIf { it.isNotBlank() } ?: return null
+                    DetectedVideoLink(
+                        rawUrl = normalized,
+                        canonicalUrl = "https://clips.twitch.tv/$slug",
+                        platform = VideoPlatform.TWITCH,
+                        videoId = slug
                     )
                 }
                 else -> null

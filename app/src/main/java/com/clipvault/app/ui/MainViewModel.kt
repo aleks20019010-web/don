@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.clipvault.app.ClipVaultApp
 import com.clipvault.app.data.ClipboardInspectResult
 import com.clipvault.app.data.ClipboardLinkMonitor
 import com.clipvault.app.data.DeleteMediaResult
@@ -17,6 +18,9 @@ import com.clipvault.app.data.GalleryMediaSaver
 import com.clipvault.app.data.LocalMediaStats
 import com.clipvault.app.data.MediaToolAction
 import com.clipvault.app.data.MediaToolsProcessor
+import com.clipvault.app.data.StudioClipSpec
+import com.clipvault.app.data.StudioProjectSpec
+import com.clipvault.app.data.StudioTextOverlaySpec
 import com.clipvault.app.data.VideoExtractorRepository
 import com.clipvault.app.data.VideoMetadata
 import com.clipvault.app.data.VideoPlatform
@@ -29,10 +33,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.Locale
 import java.util.UUID
 
 data class DownloadTaskUi(
@@ -77,6 +84,7 @@ data class MainUiState(
     val selectedQuality: VideoQuality = VideoQuality.FHD_1080,
     val autoDetectClipboard: Boolean = true,
     val organizeByPlatform: Boolean = false,
+    val vkCompatibilityMode: Boolean = true,
     val themeSeed: ThemeSeed = ThemeSeed.NEON_TRIAD,
     val tasks: List<DownloadTaskUi> = emptyList(),
     val activePlayerTask: DownloadTaskUi? = null,
@@ -85,6 +93,17 @@ data class MainUiState(
     val isProcessingMediaTool: Boolean = false,
     val mediaToolProgress: Float = 0f,
     val mediaToolLabel: String = "",
+    val isSavingExtraAsset: Boolean = false,
+    val studioProject: StudioProjectSpec = StudioProjectSpec(),
+    val studioSelectedClipId: String? = null,
+    val isExportingStudio: Boolean = false,
+    val studioExportProgress: Float = 0f,
+    val batchQueueLinks: List<DetectedVideoLink> = emptyList(),
+    val batchDuplicateUrls: Set<String> = emptySet(),
+    val batchSelectedQuality: VideoQuality = VideoQuality.FHD_1080,
+    val ytdlVersion: String? = null,
+    val isUpdatingYtdl: Boolean = false,
+    val ytdlUpdateStatus: String? = null,
     val clipboardNotice: String? = null,
     val pendingDeleteIntentSender: IntentSender? = null
 )
@@ -93,24 +112,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val clipboardMonitor = ClipboardLinkMonitor(application)
     private val gallerySaver = GalleryMediaSaver(application)
-    private val repository = VideoExtractorRepository(application, gallerySaver)
     private val mediaTools = MediaToolsProcessor(application, gallerySaver)
+    private val repository = VideoExtractorRepository(application, gallerySaver, mediaTools)
     private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val historyJson = Json { ignoreUnknownKeys = true }
 
     private val activeJobs = mutableMapOf<String, Job>()
+    private val downloadSemaphore = Semaphore(2)
     private var mediaToolJob: Job? = null
     private var pendingPermissionDeleteTask: DownloadTaskUi? = null
+    private val pendingBulkDeleteQueue = ArrayDeque<DownloadTaskUi>()
+
+    val mediaToolsEngine: MediaToolsProcessor
+        get() = mediaTools
 
     private val _uiState = MutableStateFlow(
         MainUiState(
-            organizeByPlatform = prefs.getBoolean(KEY_ORGANIZE_BY_PLATFORM, false)
+            organizeByPlatform = prefs.getBoolean(KEY_ORGANIZE_BY_PLATFORM, false),
+            vkCompatibilityMode = prefs.getBoolean(KEY_VK_COMPAT_MODE, true)
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     init {
         loadPersistedHistory()
+        refreshEngineVersion()
+    }
+
+    private fun refreshEngineVersion() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ver = ClipVaultApp.getEngineVersion(getApplication())
+            if (!ver.isNullOrBlank()) {
+                _uiState.update { it.copy(ytdlVersion = ver) }
+            }
+        }
+    }
+
+    fun updateExtractorEngine(preferNightly: Boolean = true) {
+        if (_uiState.value.isUpdatingYtdl) return
+        _uiState.update {
+            it.copy(
+                isUpdatingYtdl = true,
+                ytdlUpdateStatus = "Проверка обновлений yt-dlp..."
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = ClipVaultApp.forceUpdateExtractorWithResult(getApplication(), preferNightly)
+            _uiState.update { state ->
+                state.copy(
+                    isUpdatingYtdl = false,
+                    ytdlVersion = res.version ?: state.ytdlVersion,
+                    ytdlUpdateStatus = res.message,
+                    clipboardNotice = res.message
+                )
+            }
+        }
     }
 
     fun onUrlInputChange(value: String) {
@@ -119,9 +175,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onWindowFocusGained() {
         if (!_uiState.value.autoDetectClipboard) return
-        if (_uiState.value.clipboardPromptLink != null) return
-        val freshLink = clipboardMonitor.inspectClipboardIfFresh() ?: return
-        presentDownloadPrompt(freshLink)
+        if (_uiState.value.clipboardPromptLink != null || _uiState.value.batchQueueLinks.isNotEmpty()) return
+        when (val fresh = clipboardMonitor.inspectClipboardIfFresh()) {
+            is ClipboardInspectResult.Found -> presentDownloadPrompt(fresh.link)
+            is ClipboardInspectResult.FoundBatch -> presentBatchPrompt(fresh.links)
+            else -> Unit
+        }
     }
 
     fun checkClipboardManually() {
@@ -130,11 +189,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(inputUrl = result.link.canonicalUrl) }
                 presentDownloadPrompt(result.link)
             }
+            is ClipboardInspectResult.FoundBatch -> {
+                _uiState.update {
+                    it.copy(inputUrl = result.links.joinToString("\n") { l -> l.canonicalUrl })
+                }
+                presentBatchPrompt(result.links)
+            }
             is ClipboardInspectResult.Unsupported -> {
                 _uiState.update {
                     it.copy(
                         inputUrl = result.text.take(300),
-                        clipboardNotice = "В буфере нет ссылки YouTube, Instagram, TikTok, VK, X или Rutube"
+                        clipboardNotice = "В буфере нет ссылки поддерживаемой площадки"
                     )
                 }
             }
@@ -151,20 +216,139 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onSharedTextReceived(sharedText: String) {
-        val link = ClipboardLinkMonitor.extractSupportedLink(sharedText) ?: return
-        clipboardMonitor.markHandled(link.canonicalUrl)
-        presentDownloadPrompt(link)
+        val links = ClipboardLinkMonitor.extractAllSupportedLinks(sharedText)
+        when {
+            links.size >= 2 -> {
+                clipboardMonitor.markHandled(links.joinToString("|") { it.canonicalUrl })
+                presentBatchPrompt(links)
+            }
+            links.size == 1 -> {
+                val link = links.first()
+                clipboardMonitor.markHandled(link.canonicalUrl)
+                presentDownloadPrompt(link)
+            }
+        }
     }
 
     fun inspectManualUrl() {
-        val link = ClipboardLinkMonitor.extractSupportedLink(_uiState.value.inputUrl)
-        if (link == null) {
-            _uiState.update {
-                it.copy(clipboardNotice = "Укажите ссылку YouTube, Instagram, TikTok, VK, X или Rutube")
+        val links = ClipboardLinkMonitor.extractAllSupportedLinks(_uiState.value.inputUrl)
+        when {
+            links.size >= 2 -> presentBatchPrompt(links)
+            links.size == 1 -> presentDownloadPrompt(links.first())
+            else -> {
+                _uiState.update {
+                    it.copy(clipboardNotice = "Укажите ссылку YouTube, Instagram, TikTok, VK, X, Rutube, Pinterest, Reddit или Twitch")
+                }
             }
+        }
+    }
+
+    fun selectBatchQuality(quality: VideoQuality) {
+        _uiState.update { it.copy(batchSelectedQuality = quality) }
+    }
+
+    fun removeLinkFromBatch(canonicalUrl: String) {
+        _uiState.update { state ->
+            val nextLinks = state.batchQueueLinks.filterNot { it.canonicalUrl == canonicalUrl }
+            state.copy(
+                batchQueueLinks = nextLinks,
+                batchDuplicateUrls = state.batchDuplicateUrls - canonicalUrl
+            )
+        }
+    }
+
+    fun dismissBatchPrompt() {
+        _uiState.update {
+            it.copy(batchQueueLinks = emptyList(), batchDuplicateUrls = emptySet())
+        }
+    }
+
+    fun startBatchDownloads(skipDuplicates: Boolean = true) {
+        val state = _uiState.value
+        val links = state.batchQueueLinks
+        if (links.isEmpty()) return
+
+        val dupes = state.batchDuplicateUrls
+        val targets = if (skipDuplicates) {
+            links.filterNot { it.canonicalUrl in dupes }
+        } else {
+            links
+        }
+
+        dismissBatchPrompt()
+        if (targets.isEmpty()) {
+            _uiState.update { it.copy(clipboardNotice = "Все ссылки из списка уже есть в галерее") }
             return
         }
-        presentDownloadPrompt(link)
+
+        val quality = state.batchSelectedQuality
+        val newTasks = targets.map { link ->
+            val thumb = if (link.platform == VideoPlatform.YOUTUBE) {
+                "https://i.ytimg.com/vi/${link.videoId}/hqdefault.jpg"
+            } else null
+            DownloadTaskUi(
+                title = "${link.platform.displayName} · ${link.videoId}",
+                author = link.platform.displayName,
+                description = link.canonicalUrl,
+                platform = link.platform,
+                quality = quality,
+                stageLabel = "В очереди...",
+                speedText = "Ожидание",
+                thumbnailUrl = thumb,
+                sourceLink = link
+            )
+        }
+
+        _uiState.update {
+            it.copy(
+                tasks = newTasks.reversed() + it.tasks,
+                inputUrl = "",
+                clipboardNotice = "В очередь добавлено роликов: ${newTasks.size}"
+            )
+        }
+
+        newTasks.forEach { task ->
+            val link = task.sourceLink ?: return@forEach
+            viewModelScope.launch {
+                val meta = runCatching { repository.fetchMetadata(link) }.getOrNull()
+                if (meta != null) {
+                    _uiState.update { curr ->
+                        curr.copy(
+                            tasks = curr.tasks.map { item ->
+                                if (item.id == task.id) {
+                                    item.copy(
+                                        title = meta.title,
+                                        author = meta.author,
+                                        description = meta.description,
+                                        thumbnailUrl = meta.thumbnailUrl ?: item.thumbnailUrl
+                                    )
+                                } else item
+                            }
+                        )
+                    }
+                    persistCompletedHistory()
+                }
+            }
+            launchDownloadTask(task.id, link, quality, task.title)
+        }
+    }
+
+    private fun presentBatchPrompt(links: List<DetectedVideoLink>) {
+        viewModelScope.launch {
+            val dupes = withContext(Dispatchers.IO) {
+                links.filter { findDuplicateMatch(it) != null }
+                    .map { it.canonicalUrl }
+                    .toSet()
+            }
+            _uiState.update {
+                it.copy(
+                    clipboardPromptLink = null,
+                    batchQueueLinks = links,
+                    batchDuplicateUrls = dupes,
+                    batchSelectedQuality = it.selectedQuality
+                )
+            }
+        }
     }
 
     fun dismissClipboardPrompt() {
@@ -226,14 +410,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         task: DownloadTaskUi,
         action: MediaToolAction,
         trimStartMs: Long = 0L,
-        trimEndMs: Long = 0L
+        trimEndMs: Long = 0L,
+        speedMultiplier: Float = 1.5f,
+        extraClipUris: List<Uri> = emptyList()
     ) {
         val sourceUri = task.galleryUri ?: return
         if (_uiState.value.isProcessingMediaTool) return
 
         val actionTitle = when (action) {
-            MediaToolAction.COMPRESS_MESSENGER -> "Сжатие для мессенджера (720p)..."
+            MediaToolAction.COMPRESS_MESSENGER -> "Сжатие для отправки (720p H.264)..."
             MediaToolAction.TRIM -> "Обрезка видео..."
+            MediaToolAction.MUTE_AUDIO -> "Удаление звуковой дорожки..."
+            MediaToolAction.CHANGE_SPEED -> String.format(Locale.US, "Изменение скорости (%.2fx)...", speedMultiplier)
+            MediaToolAction.CONCAT_CLIPS -> "Склейка ${extraClipUris.size + 1} клипов..."
             MediaToolAction.EXTRACT_AUDIO -> "Извлечение аудиодорожки M4A..."
         }
         val subdir = if (_uiState.value.organizeByPlatform) task.platform.folderName else null
@@ -253,6 +442,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 action = action,
                 trimStartMs = trimStartMs,
                 trimEndMs = trimEndMs,
+                speedMultiplier = speedMultiplier,
+                extraClipUris = extraClipUris,
                 folderSubdir = subdir,
                 onProgress = { progress ->
                     _uiState.update { state ->
@@ -265,12 +456,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val suffix = when (action) {
                     MediaToolAction.COMPRESS_MESSENGER -> " · Сжато"
                     MediaToolAction.TRIM -> " · Обрезано"
+                    MediaToolAction.MUTE_AUDIO -> " · Без звука"
+                    MediaToolAction.CHANGE_SPEED -> String.format(Locale.US, " · %.2fx", speedMultiplier)
+                    MediaToolAction.CONCAT_CLIPS -> " · Склейка (${extraClipUris.size + 1})"
                     MediaToolAction.EXTRACT_AUDIO -> " · Аудио M4A"
                 }
                 val newQuality = when (action) {
                     MediaToolAction.COMPRESS_MESSENGER -> VideoQuality.HD_720
-                    MediaToolAction.TRIM -> task.quality
                     MediaToolAction.EXTRACT_AUDIO -> VideoQuality.AUDIO_M4A
+                    else -> task.quality
                 }
                 val folderLabel = if (action == MediaToolAction.EXTRACT_AUDIO) {
                     if (subdir != null) "Music/ClipVault/$subdir" else "Music/ClipVault"
@@ -318,6 +512,309 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openTaskInStudio(task: DownloadTaskUi) {
+        val uri = task.galleryUri ?: return
+        _uiState.update { it.copy(activePlayerTask = null, mediaToolTargetTask = null) }
+        viewModelScope.launch {
+            val stats = mediaTools.inspectLocalMedia(uri)
+            val duration = stats.durationMs.coerceAtLeast(2000L)
+            val clip = StudioClipSpec(
+                id = "clip-${UUID.randomUUID()}",
+                uri = uri,
+                title = task.title,
+                thumbnailUrl = task.thumbnailUrl,
+                originalDurationMs = duration,
+                trimStartMs = 0L,
+                trimEndMs = duration
+            )
+            _uiState.update { state ->
+                state.copy(
+                    studioProject = StudioProjectSpec(
+                        title = "${task.title.take(28)} · Монтаж",
+                        clips = listOf(clip)
+                    ),
+                    studioSelectedClipId = clip.id
+                )
+            }
+        }
+    }
+
+    fun selectStudioClip(clipId: String) {
+        _uiState.update { it.copy(studioSelectedClipId = clipId) }
+    }
+
+    fun addGalleryClipToStudio(task: DownloadTaskUi) {
+        val uri = task.galleryUri ?: return
+        viewModelScope.launch {
+            val stats = mediaTools.inspectLocalMedia(uri)
+            val duration = stats.durationMs.coerceAtLeast(2000L)
+            val clip = StudioClipSpec(
+                id = "clip-${UUID.randomUUID()}",
+                uri = uri,
+                title = task.title,
+                thumbnailUrl = task.thumbnailUrl,
+                originalDurationMs = duration,
+                trimStartMs = 0L,
+                trimEndMs = duration
+            )
+            _uiState.update { state ->
+                val updatedClips = state.studioProject.clips + clip
+                state.copy(
+                    studioProject = state.studioProject.copy(clips = updatedClips),
+                    studioSelectedClipId = clip.id
+                )
+            }
+        }
+    }
+
+    fun addPhoneVideoToStudio(uri: Uri) {
+        viewModelScope.launch {
+            val stats = mediaTools.inspectLocalMedia(uri)
+            val duration = stats.durationMs.coerceAtLeast(2000L)
+            val displayName = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.query(
+                        uri,
+                        arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+                }.getOrNull()
+            } ?: "Видео с телефона"
+            val clip = StudioClipSpec(
+                id = "clip-${UUID.randomUUID()}",
+                uri = uri,
+                title = displayName.substringBeforeLast('.'),
+                originalDurationMs = duration,
+                trimStartMs = 0L,
+                trimEndMs = duration
+            )
+            _uiState.update { state ->
+                state.copy(
+                    studioProject = state.studioProject.copy(clips = state.studioProject.clips + clip),
+                    studioSelectedClipId = clip.id
+                )
+            }
+        }
+    }
+
+    fun updateStudioClip(updated: StudioClipSpec) {
+        _uiState.update { state ->
+            state.copy(
+                studioProject = state.studioProject.copy(
+                    clips = state.studioProject.clips.map { if (it.id == updated.id) updated else it }
+                )
+            )
+        }
+    }
+
+    fun splitStudioClipAt(clipId: String, splitSourceMs: Long) {
+        _uiState.update { state ->
+            val clips = state.studioProject.clips
+            val idx = clips.indexOfFirst { it.id == clipId }
+            if (idx < 0) return@update state
+            val target = clips[idx]
+            val safeSplit = splitSourceMs.coerceIn(target.trimStartMs + 500L, target.trimEndMs - 500L)
+            if (safeSplit <= target.trimStartMs + 400L || safeSplit >= target.trimEndMs - 400L) {
+                return@update state
+            }
+            val firstHalf = target.copy(trimEndMs = safeSplit)
+            val secondHalf = target.copy(
+                id = "clip-${UUID.randomUUID()}",
+                title = "${target.title} (ч.2)",
+                trimStartMs = safeSplit
+            )
+            val nextClips = clips.toMutableList().apply {
+                set(idx, firstHalf)
+                add(idx + 1, secondHalf)
+            }
+            state.copy(
+                studioProject = state.studioProject.copy(clips = nextClips),
+                studioSelectedClipId = secondHalf.id,
+                clipboardNotice = "Клип разрезан на 2 части"
+            )
+        }
+    }
+
+    fun moveStudioClip(clipId: String, delta: Int) {
+        _uiState.update { state ->
+            val clips = state.studioProject.clips.toMutableList()
+            val idx = clips.indexOfFirst { it.id == clipId }
+            val targetIdx = idx + delta
+            if (idx < 0 || targetIdx !in clips.indices) return@update state
+            val item = clips.removeAt(idx)
+            clips.add(targetIdx, item)
+            state.copy(studioProject = state.studioProject.copy(clips = clips))
+        }
+    }
+
+    fun removeStudioClip(clipId: String) {
+        _uiState.update { state ->
+            val nextClips = state.studioProject.clips.filterNot { it.id == clipId }
+            val nextSelected = if (state.studioSelectedClipId == clipId) {
+                nextClips.firstOrNull()?.id
+            } else state.studioSelectedClipId
+            state.copy(
+                studioProject = state.studioProject.copy(clips = nextClips),
+                studioSelectedClipId = nextSelected
+            )
+        }
+    }
+
+    fun updateStudioProject(transform: (StudioProjectSpec) -> StudioProjectSpec) {
+        _uiState.update { state ->
+            state.copy(studioProject = transform(state.studioProject))
+        }
+    }
+
+    fun addStudioTextOverlay(overlay: StudioTextOverlaySpec) {
+        _uiState.update { state ->
+            state.copy(
+                studioProject = state.studioProject.copy(
+                    textOverlays = state.studioProject.textOverlays + overlay
+                )
+            )
+        }
+    }
+
+    fun removeStudioTextOverlay(overlayId: String) {
+        _uiState.update { state ->
+            state.copy(
+                studioProject = state.studioProject.copy(
+                    textOverlays = state.studioProject.textOverlays.filterNot { it.id == overlayId }
+                )
+            )
+        }
+    }
+
+    fun setStudioBgAudio(uri: Uri?, title: String) {
+        _uiState.update { state ->
+            state.copy(
+                studioProject = state.studioProject.copy(
+                    bgAudioUri = uri,
+                    bgAudioTitle = title
+                )
+            )
+        }
+    }
+
+    fun exportStudioProject() {
+        val currentProject = _uiState.value.studioProject
+        if (currentProject.clips.isEmpty() || _uiState.value.isExportingStudio) return
+
+        val subdir = if (_uiState.value.organizeByPlatform) "Studio" else null
+        _uiState.update { it.copy(isExportingStudio = true, studioExportProgress = 0.04f) }
+
+        viewModelScope.launch {
+            val result = mediaTools.exportStudioProject(
+                project = currentProject,
+                folderSubdir = subdir,
+                onProgress = { progress ->
+                    _uiState.update { it.copy(studioExportProgress = progress) }
+                }
+            )
+            result.onSuccess { savedUri ->
+                val folderLabel = if (subdir != null) "Movies/ClipVault/$subdir" else "Movies/ClipVault"
+                val quality = if (currentProject.exportQuality.targetHeight <= 720) {
+                    VideoQuality.HD_720
+                } else {
+                    VideoQuality.FHD_1080
+                }
+                val newTask = DownloadTaskUi(
+                    title = currentProject.title.ifBlank { "Монтаж ClipVault" },
+                    author = "ClipVault Студия",
+                    description = "Смонтировано в локальной видеостудии ClipVault (${currentProject.clips.size} клип.)",
+                    platform = VideoPlatform.VK,
+                    quality = quality,
+                    progress = 1f,
+                    stageLabel = "Сохранено в $folderLabel",
+                    speedText = "Готово",
+                    isCompleted = true,
+                    galleryUri = savedUri,
+                    thumbnailUrl = currentProject.clips.firstOrNull()?.thumbnailUrl
+                )
+                _uiState.update { state ->
+                    state.copy(
+                        tasks = listOf(newTask) + state.tasks,
+                        isExportingStudio = false,
+                        studioExportProgress = 0f,
+                        clipboardNotice = "Экспорт готов! Видео сохранено в $folderLabel"
+                    )
+                }
+                persistCompletedHistory()
+            }.onFailure { err ->
+                _uiState.update { state ->
+                    state.copy(
+                        isExportingStudio = false,
+                        studioExportProgress = 0f,
+                        clipboardNotice = "Ошибка экспорта: ${err.localizedMessage ?: "неизвестный сбой"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveCoverFromPrompt() {
+        val link = _uiState.value.clipboardPromptLink ?: return
+        val meta = _uiState.value.clipboardMetadata
+        val thumb = meta?.thumbnailUrl ?: if (link.platform == VideoPlatform.YOUTUBE) {
+            "https://i.ytimg.com/vi/${link.videoId}/hqdefault.jpg"
+        } else null
+        if (thumb.isNullOrBlank()) {
+            _uiState.update { it.copy(clipboardNotice = "У этого ролика нет доступной обложки") }
+            return
+        }
+        saveCoverImage(thumb, meta?.title ?: link.videoId, link.platform)
+    }
+
+    fun saveCoverImage(thumbnailUrl: String?, title: String, platform: VideoPlatform) {
+        if (thumbnailUrl.isNullOrBlank() || _uiState.value.isSavingExtraAsset) return
+        val subdir = if (_uiState.value.organizeByPlatform) platform.folderName else null
+        _uiState.update { it.copy(isSavingExtraAsset = true) }
+        viewModelScope.launch {
+            val result = repository.downloadCoverImage(thumbnailUrl, title, subdir)
+            _uiState.update { state ->
+                val msg = if (result.isSuccess) {
+                    val folder = if (subdir != null) "Pictures/ClipVault/$subdir" else "Pictures/ClipVault"
+                    "Обложка сохранена в $folder"
+                } else {
+                    "Не удалось скачать обложку"
+                }
+                state.copy(isSavingExtraAsset = false, clipboardNotice = msg)
+            }
+        }
+    }
+
+    fun saveSubtitlesFromPrompt() {
+        val link = _uiState.value.clipboardPromptLink ?: return
+        val title = _uiState.value.clipboardMetadata?.title ?: link.videoId
+        saveSubtitles(link, title)
+    }
+
+    fun saveSubtitles(link: DetectedVideoLink, title: String) {
+        if (_uiState.value.isSavingExtraAsset) return
+        val subdir = if (_uiState.value.organizeByPlatform) link.platform.folderName else null
+        _uiState.update { it.copy(isSavingExtraAsset = true) }
+        viewModelScope.launch {
+            val result = repository.downloadSubtitles(link, title, subdir)
+            _uiState.update { state ->
+                val msg = result.fold(
+                    onSuccess = {
+                        val folder = if (subdir != null) "Downloads/ClipVault/$subdir" else "Downloads/ClipVault"
+                        "Субтитры (.srt) сохранены в $folder"
+                    },
+                    onFailure = { err ->
+                        err.localizedMessage ?: "Субтитры не найдены"
+                    }
+                )
+                state.copy(isSavingExtraAsset = false, clipboardNotice = msg)
+            }
+        }
+    }
+
     fun selectQuality(quality: VideoQuality) {
         _uiState.update { it.copy(selectedQuality = quality) }
     }
@@ -329,6 +826,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setOrganizeByPlatform(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_ORGANIZE_BY_PLATFORM, enabled).apply()
         _uiState.update { it.copy(organizeByPlatform = enabled) }
+    }
+
+    fun setVkCompatibilityMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_VK_COMPAT_MODE, enabled).apply()
+        _uiState.update { it.copy(vkCompatibilityMode = enabled) }
     }
 
     fun setThemeSeed(seed: ThemeSeed) {
@@ -440,31 +942,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteTask(task: DownloadTaskUi) {
-        activeJobs.remove(task.id)?.cancel()
+        deleteTasks(listOf(task))
+    }
+
+    fun deleteTasks(targets: List<DownloadTaskUi>) {
+        if (targets.isEmpty()) return
+        targets.forEach { activeJobs.remove(it.id)?.cancel() }
 
         viewModelScope.launch {
-            val uri = task.galleryUri
-            if (uri != null) {
-                val deleteResult = withContext(Dispatchers.IO) {
+            val removedIds = mutableSetOf<String>()
+            var needsPermissionTask: DownloadTaskUi? = null
+            var needsIntentSender: IntentSender? = null
+
+            for (index in targets.indices) {
+                val target = targets[index]
+                val uri = target.galleryUri
+                if (uri == null) {
+                    removedIds += target.id
+                    continue
+                }
+                val result = withContext(Dispatchers.IO) {
                     gallerySaver.deleteFromGallery(uri)
                 }
-                when (deleteResult) {
+                when (result) {
                     is DeleteMediaResult.NeedsPermission -> {
-                        pendingPermissionDeleteTask = task
-                        _uiState.update {
-                            it.copy(pendingDeleteIntentSender = deleteResult.intentSender)
+                        needsPermissionTask = target
+                        needsIntentSender = result.intentSender
+                        for (j in (index + 1) until targets.size) {
+                            pendingBulkDeleteQueue.addLast(targets[j])
                         }
-                        return@launch
+                        break
                     }
-                    DeleteMediaResult.Deleted -> {
-                        removeTaskFromState(task.id, "Файл удалён из приложения и галереи")
-                    }
+                    DeleteMediaResult.Deleted,
                     DeleteMediaResult.Failed -> {
-                        removeTaskFromState(task.id, "Удалено из списка приложения")
+                        removedIds += target.id
                     }
                 }
-            } else {
-                removeTaskFromState(task.id, "Запись удалена")
+            }
+
+            if (removedIds.isNotEmpty()) {
+                val msg = if (removedIds.size > 1) {
+                    "Удалено файлов: ${removedIds.size}"
+                } else {
+                    "Файл удалён из приложения и галереи"
+                }
+                removeTasksFromState(removedIds, if (needsIntentSender == null) msg else null)
+            }
+
+            if (needsPermissionTask != null && needsIntentSender != null) {
+                pendingPermissionDeleteTask = needsPermissionTask
+                _uiState.update { it.copy(pendingDeleteIntentSender = needsIntentSender) }
             }
         }
     }
@@ -474,21 +1001,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pendingPermissionDeleteTask = null
         _uiState.update { it.copy(pendingDeleteIntentSender = null) }
 
-        if (task == null) return
-        if (granted) {
-            removeTaskFromState(task.id, "Файл удалён из галереи")
-        } else {
-            _uiState.update { it.copy(clipboardNotice = "Удаление из галереи отменено") }
+        if (task != null) {
+            if (granted) {
+                removeTasksFromState(setOf(task.id), "Файл удалён из галереи")
+            } else {
+                _uiState.update { it.copy(clipboardNotice = "Удаление файла отменено") }
+            }
+        }
+
+        if (pendingBulkDeleteQueue.isNotEmpty()) {
+            val remaining = buildList {
+                while (pendingBulkDeleteQueue.isNotEmpty()) {
+                    add(pendingBulkDeleteQueue.removeFirst())
+                }
+            }
+            deleteTasks(remaining)
         }
     }
 
-    private fun removeTaskFromState(taskId: String, notice: String) {
+    private fun removeTasksFromState(taskIds: Set<String>, notice: String?) {
         _uiState.update { state ->
             state.copy(
-                tasks = state.tasks.filterNot { it.id == taskId },
-                activePlayerTask = if (state.activePlayerTask?.id == taskId) null else state.activePlayerTask,
-                mediaToolTargetTask = if (state.mediaToolTargetTask?.id == taskId) null else state.mediaToolTargetTask,
-                clipboardNotice = notice
+                tasks = state.tasks.filterNot { it.id in taskIds },
+                activePlayerTask = if (state.activePlayerTask?.id in taskIds) null else state.activePlayerTask,
+                mediaToolTargetTask = if (state.mediaToolTargetTask?.id in taskIds) null else state.mediaToolTargetTask,
+                clipboardNotice = notice ?: state.clipboardNotice
             )
         }
         persistCompletedHistory()
@@ -501,86 +1038,96 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notificationTitle: String
     ) {
         val subdir = if (_uiState.value.organizeByPlatform) link.platform.folderName else null
+        val vkCompat = _uiState.value.vkCompatibilityMode
         val job = viewModelScope.launch {
             val app = getApplication<Application>()
-            val serviceIntent = Intent(app, DownloadForegroundService::class.java).apply {
-                putExtra(DownloadForegroundService.EXTRA_TITLE, notificationTitle)
-                putExtra(DownloadForegroundService.EXTRA_PROGRESS, 0)
-            }
-            runCatching { ContextCompat.startForegroundService(app, serviceIntent) }
-            var lastNotifiedPercent = -1
+            downloadSemaphore.withPermit {
+                val serviceIntent = Intent(app, DownloadForegroundService::class.java).apply {
+                    putExtra(DownloadForegroundService.EXTRA_TITLE, notificationTitle)
+                    putExtra(DownloadForegroundService.EXTRA_PROGRESS, 0)
+                }
+                runCatching { ContextCompat.startForegroundService(app, serviceIntent) }
+                var lastNotifiedPercent = -1
 
-            try {
-                val result = repository.downloadAndSaveToGallery(link, quality, subdir) { update ->
-                    val percent = (update.progress * 100).toInt().coerceIn(0, 100)
-                    if (percent - lastNotifiedPercent >= 3 || percent >= 99) {
-                        lastNotifiedPercent = percent
-                        runCatching {
-                            app.startService(
-                                Intent(app, DownloadForegroundService::class.java).apply {
-                                    putExtra(DownloadForegroundService.EXTRA_TITLE, notificationTitle)
-                                    putExtra(DownloadForegroundService.EXTRA_PROGRESS, percent)
+                try {
+                    val result = repository.downloadAndSaveToGallery(
+                        link = link,
+                        quality = quality,
+                        folderSubdir = subdir,
+                        vkCompatibilityMode = vkCompat
+                    ) { update ->
+                        val percent = (update.progress * 100).toInt().coerceIn(0, 100)
+                        if (percent - lastNotifiedPercent >= 3 || percent >= 99) {
+                            lastNotifiedPercent = percent
+                            runCatching {
+                                app.startService(
+                                    Intent(app, DownloadForegroundService::class.java).apply {
+                                        putExtra(DownloadForegroundService.EXTRA_TITLE, notificationTitle)
+                                        putExtra(DownloadForegroundService.EXTRA_PROGRESS, percent)
+                                    }
+                                )
+                            }
+                        }
+                        _uiState.update { state ->
+                            state.copy(
+                                tasks = state.tasks.map { item ->
+                                    if (item.id == taskId) {
+                                        item.copy(
+                                            progress = update.progress,
+                                            stageLabel = update.stageLabel,
+                                            speedText = update.speedText,
+                                            etaText = update.etaText
+                                        )
+                                    } else item
                                 }
                             )
                         }
                     }
-                    _uiState.update { state ->
-                        state.copy(
-                            tasks = state.tasks.map { item ->
-                                if (item.id == taskId) {
-                                    item.copy(
-                                        progress = update.progress,
-                                        stageLabel = update.stageLabel,
-                                        speedText = update.speedText,
-                                        etaText = update.etaText
-                                    )
-                                } else item
-                            }
-                        )
-                    }
-                }
 
-                result.onSuccess { uri ->
-                    val savedPath = if (quality == VideoQuality.AUDIO_M4A) {
-                        if (subdir != null) "Music/ClipVault/$subdir" else "Music/ClipVault"
-                    } else {
-                        if (subdir != null) "Movies/ClipVault/$subdir" else "Movies/ClipVault"
+                    result.onSuccess { uri ->
+                        val savedPath = if (quality == VideoQuality.AUDIO_M4A) {
+                            if (subdir != null) "Music/ClipVault/$subdir" else "Music/ClipVault"
+                        } else {
+                            if (subdir != null) "Movies/ClipVault/$subdir" else "Movies/ClipVault"
+                        }
+                        _uiState.update { state ->
+                            state.copy(
+                                tasks = state.tasks.map { item ->
+                                    if (item.id == taskId) {
+                                        item.copy(
+                                            progress = 1f,
+                                            isCompleted = true,
+                                            error = null,
+                                            stageLabel = "Сохранено в $savedPath",
+                                            speedText = "Готово",
+                                            etaText = "",
+                                            galleryUri = uri
+                                        )
+                                    } else item
+                                }
+                            )
+                        }
+                        persistCompletedHistory()
+                    }.onFailure { err ->
+                        _uiState.update { state ->
+                            state.copy(
+                                tasks = state.tasks.map { item ->
+                                    if (item.id == taskId) {
+                                        item.copy(
+                                            error = err.localizedMessage ?: "Ошибка загрузки",
+                                            stageLabel = "Сбой загрузки"
+                                        )
+                                    } else item
+                                }
+                            )
+                        }
                     }
-                    _uiState.update { state ->
-                        state.copy(
-                            tasks = state.tasks.map { item ->
-                                if (item.id == taskId) {
-                                    item.copy(
-                                        progress = 1f,
-                                        isCompleted = true,
-                                        error = null,
-                                        stageLabel = "Сохранено в $savedPath",
-                                        speedText = "Готово",
-                                        etaText = "",
-                                        galleryUri = uri
-                                    )
-                                } else item
-                            }
-                        )
-                    }
-                    persistCompletedHistory()
-                }.onFailure { err ->
-                    _uiState.update { state ->
-                        state.copy(
-                            tasks = state.tasks.map { item ->
-                                if (item.id == taskId) {
-                                    item.copy(
-                                        error = err.localizedMessage ?: "Ошибка загрузки",
-                                        stageLabel = "Сбой загрузки"
-                                    )
-                                } else item
-                            }
-                        )
+                } finally {
+                    activeJobs.remove(taskId)
+                    if (activeJobs.isEmpty()) {
+                        app.stopService(Intent(app, DownloadForegroundService::class.java))
                     }
                 }
-            } finally {
-                activeJobs.remove(taskId)
-                app.stopService(Intent(app, DownloadForegroundService::class.java))
             }
         }
         activeJobs[taskId] = job
@@ -666,5 +1213,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val PREFS_NAME = "clipvault_history_prefs"
         const val KEY_HISTORY = "completed_tasks_json"
         const val KEY_ORGANIZE_BY_PLATFORM = "organize_by_platform"
+        const val KEY_VK_COMPAT_MODE = "vk_compat_mode"
     }
 }

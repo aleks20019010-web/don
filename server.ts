@@ -5,7 +5,16 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export type Platform = 'youtube' | 'instagram' | 'rutube' | 'tiktok' | 'vk' | 'x';
+export type Platform =
+  | 'youtube'
+  | 'instagram'
+  | 'rutube'
+  | 'tiktok'
+  | 'vk'
+  | 'x'
+  | 'pinterest'
+  | 'reddit'
+  | 'twitch';
 
 interface ParsedVideoUrl {
   platform: Platform;
@@ -41,6 +50,20 @@ const ALLOWED_HOSTS = new Set([
   'mobile.twitter.com',
   'fxtwitter.com',
   'vxtwitter.com',
+  'pinterest.com',
+  'www.pinterest.com',
+  'ru.pinterest.com',
+  'pin.it',
+  'reddit.com',
+  'www.reddit.com',
+  'old.reddit.com',
+  'new.reddit.com',
+  'redd.it',
+  'v.redd.it',
+  'twitch.tv',
+  'www.twitch.tv',
+  'm.twitch.tv',
+  'clips.twitch.tv',
 ]);
 
 function parseAndValidateVideoUrl(rawUrl: string): ParsedVideoUrl | null {
@@ -176,24 +199,95 @@ function parseAndValidateVideoUrl(rawUrl: string): ParsedVideoUrl | null {
     };
   }
 
+  if (host === 'pin.it' || host.endsWith('pinterest.com')) {
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments.length === 0) return null;
+    if (host === 'pin.it') {
+      return {
+        platform: 'pinterest',
+        videoId: segments[0],
+        canonicalUrl: `https://pin.it/${segments[0]}`,
+      };
+    }
+    const pinIdx = segments.indexOf('pin');
+    const pinId = pinIdx >= 0 ? segments[pinIdx + 1] : undefined;
+    if (!pinId) return null;
+    return {
+      platform: 'pinterest',
+      videoId: pinId,
+      canonicalUrl: `https://www.pinterest.com/pin/${pinId}/`,
+    };
+  }
+
+  if (host === 'redd.it' || host === 'v.redd.it' || host.endsWith('reddit.com')) {
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments.length === 0) return null;
+    if (host === 'redd.it' || host === 'v.redd.it') {
+      return {
+        platform: 'reddit',
+        videoId: segments[0],
+        canonicalUrl: `https://${host}/${segments[0]}`,
+      };
+    }
+    const commentsIdx = segments.indexOf('comments');
+    const shareIdx = segments.indexOf('s');
+    const id =
+      commentsIdx >= 0 && commentsIdx + 1 < segments.length
+        ? segments[commentsIdx + 1]
+        : shareIdx >= 0 && shareIdx + 1 < segments.length
+        ? segments[shareIdx + 1]
+        : undefined;
+    if (!id) return null;
+    return {
+      platform: 'reddit',
+      videoId: id,
+      canonicalUrl: `${parsed.origin}${parsed.pathname}`,
+    };
+  }
+
+  if (host === 'clips.twitch.tv' || host.endsWith('twitch.tv')) {
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments.length === 0) return null;
+    const clipIdx = segments.indexOf('clip');
+    const slug =
+      host === 'clips.twitch.tv'
+        ? segments[0]
+        : clipIdx >= 0 && clipIdx + 1 < segments.length
+        ? segments[clipIdx + 1]
+        : undefined;
+    if (!slug) return null;
+    return {
+      platform: 'twitch',
+      videoId: slug,
+      canonicalUrl: `https://clips.twitch.tv/${slug}`,
+    };
+  }
+
   return null;
 }
 
 function buildQualityOptions(platform: Platform) {
-  if (platform === 'instagram' || platform === 'tiktok' || platform === 'x') {
+  if (
+    platform === 'instagram' ||
+    platform === 'tiktok' ||
+    platform === 'x' ||
+    platform === 'pinterest' ||
+    platform === 'reddit' ||
+    platform === 'twitch'
+  ) {
     return [
       {
         id: '1080p',
         label: platform === 'tiktok' ? '1080p без водяного знака' : '1080p Full HD',
         codec: 'MP4 · H.264 + AAC',
-        estimatedSize: '36.8 MB',
+        estimatedSize: '32.4 MB',
       },
-      { id: '720p', label: '720p HD', codec: 'MP4 · H.264 + AAC', estimatedSize: '18.4 MB' },
-      { id: 'audio', label: 'Только аудио', codec: 'M4A · 256 kbps', estimatedSize: '3.8 MB' },
+      { id: '720p', label: '720p HD', codec: 'MP4 · H.264 + AAC', estimatedSize: '16.2 MB' },
+      { id: 'audio', label: 'Только аудио', codec: 'M4A · 256 kbps', estimatedSize: '3.4 MB' },
     ];
   }
   return [
-    { id: '2160p', label: '2160p 4K UHD', codec: 'MP4 · HEVC / VP9 + AAC', estimatedSize: '284.0 MB' },
+    { id: '2160p', label: '2160p 4K UHD', codec: 'MP4 · H.264/HEVC + AAC', estimatedSize: '284.0 MB' },
     { id: '1080p', label: '1080p Full HD', codec: 'MP4 · H.264 + AAC', estimatedSize: '96.4 MB' },
     { id: '720p', label: '720p HD', codec: 'MP4 · H.264 + AAC', estimatedSize: '44.8 MB' },
     { id: 'audio', label: 'Только аудио', codec: 'M4A · 256 kbps', estimatedSize: '8.7 MB' },
@@ -222,7 +316,7 @@ async function startServer() {
       res.status(400).json({
         ok: false,
         error:
-          'Поддерживаются прямые ссылки YouTube, Instagram, Rutube, TikTok, VK Видео и X (Twitter).',
+          'Поддерживаются ссылки YouTube, Instagram, TikTok, VK, X, Rutube, Pinterest, Reddit и Twitch.',
       });
       return;
     }
@@ -379,6 +473,87 @@ async function startServer() {
         author: 'Rutube Канал',
         description: `Ролик Rutube (${parsed.videoId.slice(0, 10)}).\nСсылка: ${parsed.canonicalUrl}`,
         duration: '03:14',
+        liveMetadata: false,
+        qualities,
+      });
+      return;
+    }
+
+    if (parsed.platform === 'reddit') {
+      if (parsed.canonicalUrl.includes('reddit.com/r/')) {
+        try {
+          const jsonUrl = `${parsed.canonicalUrl.replace(/\/$/, '')}.json`;
+          const response = await fetch(jsonUrl, {
+            signal: AbortSignal.timeout(4500),
+            headers: { 'User-Agent': 'ClipVault/1.0' },
+          });
+          if (response.ok) {
+            const payload = (await response.json()) as Array<{
+              data?: { children?: Array<{ data?: { title?: string; subreddit_name_prefixed?: string } }> };
+            }>;
+            const post = payload?.[0]?.data?.children?.[0]?.data;
+            if (post?.title) {
+              const author = post.subreddit_name_prefixed || 'r/videos';
+              res.json({
+                ok: true,
+                platform: 'reddit',
+                videoId: parsed.videoId,
+                canonicalUrl: parsed.canonicalUrl,
+                title: post.title,
+                author,
+                description: `${post.title}\nСообщество: ${author}\nСсылка: ${parsed.canonicalUrl}`,
+                duration: '01:12',
+                liveMetadata: true,
+                qualities,
+              });
+              return;
+            }
+          }
+        } catch {
+          // Fallback below
+        }
+      }
+      res.json({
+        ok: true,
+        platform: 'reddit',
+        videoId: parsed.videoId,
+        canonicalUrl: parsed.canonicalUrl,
+        title: `Reddit Video · ${parsed.videoId}`,
+        author: 'r/videos',
+        description: `Видеопост Reddit (${parsed.videoId}).\nСсылка: ${parsed.canonicalUrl}`,
+        duration: '01:12',
+        liveMetadata: false,
+        qualities,
+      });
+      return;
+    }
+
+    if (parsed.platform === 'pinterest') {
+      res.json({
+        ok: true,
+        platform: 'pinterest',
+        videoId: parsed.videoId,
+        canonicalUrl: parsed.canonicalUrl,
+        title: `Pinterest Pin · ${parsed.videoId}`,
+        author: '@pinterest.creator',
+        description: `Видео-пин из Pinterest (${parsed.videoId}).\nСсылка: ${parsed.canonicalUrl}`,
+        duration: '00:26',
+        liveMetadata: false,
+        qualities,
+      });
+      return;
+    }
+
+    if (parsed.platform === 'twitch') {
+      res.json({
+        ok: true,
+        platform: 'twitch',
+        videoId: parsed.videoId,
+        canonicalUrl: parsed.canonicalUrl,
+        title: `Twitch Clip · ${parsed.videoId.slice(0, 18)}`,
+        author: 'Twitch Streamer',
+        description: `Клип Twitch (${parsed.videoId}).\nСсылка: ${parsed.canonicalUrl}`,
+        duration: '00:44',
         liveMetadata: false,
         qualities,
       });

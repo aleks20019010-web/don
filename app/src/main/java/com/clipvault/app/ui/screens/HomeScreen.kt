@@ -14,17 +14,22 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.*
@@ -100,7 +105,7 @@ fun HomeScreen(
                         )
                 )
                 Text(
-                    text = "YouTube · Instagram · TikTok · VK · X · Rutube",
+                    text = "YouTube · Instagram · TikTok · VK · X · Rutube · Pinterest · Reddit · Twitch",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NeonTokens.TextSecondary
                 )
@@ -126,11 +131,12 @@ fun HomeScreen(
                         value = state.inputUrl,
                         onValueChange = onUrlChange,
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
+                        minLines = 1,
+                        maxLines = 4,
                         shape = RoundedCornerShape(16.dp),
                         placeholder = {
                             Text(
-                                "Вставьте ссылку на видео...",
+                                "Вставьте одну или несколько ссылок...",
                                 color = NeonTokens.TextSecondary.copy(alpha = 0.72f)
                             )
                         },
@@ -367,6 +373,9 @@ private fun DownloadGridCard(
         VideoPlatform.TIKTOK -> Color(0xFF00F2EA)
         VideoPlatform.VK -> Color(0xFF4C8DFF)
         VideoPlatform.X -> Color(0xFFE2E8F0)
+        VideoPlatform.PINTEREST -> Color(0xFFE60023)
+        VideoPlatform.REDDIT -> Color(0xFFFF4500)
+        VideoPlatform.TWITCH -> Color(0xFF9146FF)
     }
 
     NeonGlassCard(
@@ -692,10 +701,13 @@ fun ClipboardPromptSheet(
     link: DetectedVideoLink,
     metadata: VideoMetadata?,
     isLoading: Boolean,
+    isSavingExtraAsset: Boolean = false,
     duplicateTask: DownloadTaskUi?,
     selectedQuality: VideoQuality,
     onSelectQuality: (VideoQuality) -> Unit,
     onOpenExisting: (DownloadTaskUi) -> Unit,
+    onSaveCover: () -> Unit = {},
+    onSaveSubtitles: () -> Unit = {},
     onConfirmDownload: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -706,6 +718,7 @@ fun ClipboardPromptSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = NeonTokens.GlassSheet,
         dragHandle = {
             Box(
@@ -725,9 +738,10 @@ fun ClipboardPromptSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = "Найдена ссылка в буфере обмена",
@@ -837,6 +851,49 @@ fun ClipboardPromptSheet(
                             color = NeonTokens.TextSecondary
                         )
                     }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onSaveCover,
+                    enabled = !isLoading && !isSavingExtraAsset,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, neon.primaryAccent.copy(alpha = 0.50f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = neon.primaryAccent.copy(alpha = 0.10f),
+                        contentColor = neon.primaryAccent
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp)
+                ) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Обложка JPG", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = onSaveSubtitles,
+                    enabled = !isLoading && !isSavingExtraAsset,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.50f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = neon.secondaryAccent.copy(alpha = 0.10f),
+                        contentColor = neon.secondaryAccent
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp)
+                ) {
+                    Icon(Icons.Rounded.Subtitles, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Субтитры SRT", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
 
@@ -1001,5 +1058,242 @@ fun ClipboardPromptSheet(
                 }
             }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BatchQueueBottomSheet(
+    links: List<DetectedVideoLink>,
+    duplicateUrls: Set<String>,
+    selectedQuality: VideoQuality,
+    onSelectQuality: (VideoQuality) -> Unit,
+    onRemoveLink: (String) -> Unit,
+    onStartBatch: (skipDuplicates: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val neon = LocalNeonPalette.current
+    var skipDuplicates by remember(links) { mutableStateOf(true) }
+    val targetCount = if (skipDuplicates) {
+        links.count { it.canonicalUrl !in duplicateUrls }
+    } else {
+        links.size
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = NeonTokens.GlassSheet,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 12.dp)
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(neon.primaryAccent, neon.secondaryAccent, neon.dangerAccent)
+                        )
+                    )
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Пакетная загрузка (${links.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = NeonTokens.TextPrimary
+                    )
+                    Text(
+                        text = "Очередь скачивается по 2 ролика одновременно",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NeonTokens.TextSecondary
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Закрыть", tint = NeonTokens.TextSecondary)
+                }
+            }
+
+            if (duplicateUrls.isNotEmpty()) {
+                NeonGlassCard(
+                    shape = RoundedCornerShape(14.dp),
+                    borderColors = listOf(
+                        Color(0xFFFFB703).copy(alpha = 0.72f),
+                        neon.primaryAccent.copy(alpha = 0.35f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Найдены дубликаты: ${duplicateUrls.size}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFFD166)
+                            )
+                            Text(
+                                text = "Пропускать ролики, которые уже есть в галерее",
+                                fontSize = 11.sp,
+                                color = NeonTokens.TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = skipDuplicates,
+                            onCheckedChange = { skipDuplicates = it }
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                links.forEachIndexed { index, link ->
+                    val isDupe = link.canonicalUrl in duplicateUrls
+                    NeonGlassCard(
+                        shape = RoundedCornerShape(14.dp),
+                        borderColors = if (isDupe) {
+                            listOf(Color(0x88FFB703), Color(0x44FF2E63))
+                        } else {
+                            listOf(neon.primaryAccent.copy(alpha = 0.42f), Color.White.copy(alpha = 0.10f))
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${index + 1}.",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = neon.primaryAccent
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = link.platform.displayName,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = NeonTokens.TextPrimary
+                                    )
+                                    if (isDupe) {
+                                        Text(
+                                            text = if (skipDuplicates) "пропустится" else "повторно",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFFFFD166)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = link.canonicalUrl,
+                                    fontSize = 11.sp,
+                                    color = NeonTokens.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { onRemoveLink(link.canonicalUrl) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Убрать из списка",
+                                    tint = NeonTokens.Red,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Качество для всей очереди",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = NeonTokens.TextSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    VideoQuality.entries.forEach { q ->
+                        val active = q == selectedQuality
+                        Surface(
+                            onClick = { onSelectQuality(q) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) neon.primaryAccent.copy(alpha = 0.22f) else Color(0x66111C38),
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) neon.primaryAccent else Color.White.copy(alpha = 0.14f)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = when (q) {
+                                        VideoQuality.UHD_4K -> "4K"
+                                        VideoQuality.FHD_1080 -> "1080p"
+                                        VideoQuality.HD_720 -> "720p"
+                                        VideoQuality.AUDIO_M4A -> "M4A"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) neon.primaryAccent else NeonTokens.TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = { onStartBatch(skipDuplicates) },
+                enabled = targetCount > 0,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = neon.primaryAccent,
+                    contentColor = Color(0xFF03141F)
+                )
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (targetCount > 0) "Скачать все ($targetCount)" else "Нет новых ссылок",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
     }
 }

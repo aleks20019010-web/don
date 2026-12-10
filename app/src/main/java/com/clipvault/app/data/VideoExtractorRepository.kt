@@ -1,13 +1,17 @@
 package com.clipvault.app.data
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
+import android.os.Build
 import com.clipvault.app.ClipVaultApp
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
@@ -40,7 +44,8 @@ data class DownloadProgressUpdate(
 
 class VideoExtractorRepository(
     private val context: Context,
-    private val gallerySaver: GalleryMediaSaver
+    private val gallerySaver: GalleryMediaSaver,
+    private val mediaTools: MediaToolsProcessor
 ) {
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -61,6 +66,10 @@ class VideoExtractorRepository(
 
         if (link.platform == VideoPlatform.TIKTOK) {
             runCatching { fetchTikTokOEmbed(targetUrl) }.getOrNull()?.let { return@withContext it }
+        }
+
+        if (link.platform == VideoPlatform.REDDIT) {
+            runCatching { fetchRedditMetadata(targetUrl) }.getOrNull()?.let { return@withContext it }
         }
 
         val youtubeFallbackThumb = if (link.platform == VideoPlatform.YOUTUBE) {
@@ -106,6 +115,7 @@ class VideoExtractorRepository(
         link: DetectedVideoLink,
         quality: VideoQuality,
         folderSubdir: String? = null,
+        vkCompatibilityMode: Boolean = true,
         onProgress: (DownloadProgressUpdate) -> Unit
     ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
@@ -190,7 +200,7 @@ class VideoExtractorRepository(
                 }
             }
 
-            val downloadedFile = cacheDir.listFiles()
+            var downloadedFile = cacheDir.listFiles()
                 ?.firstOrNull {
                     it.name.startsWith(safePrefix) &&
                         !it.name.endsWith(".part") &&
@@ -198,6 +208,39 @@ class VideoExtractorRepository(
                         it.length() > 0
                 }
                 ?: error("Итоговый медиафайл не найден после обработки")
+
+            val isAudio = quality == VideoQuality.AUDIO_M4A
+            if (!isAudio && vkCompatibilityMode && needsVkH264Normalization(downloadedFile)) {
+                onProgress(
+                    DownloadProgressUpdate(
+                        progress = 0.84f,
+                        stageLabel = "Оптимизация H.264 для VK...",
+                        speedText = "Media3",
+                        etaText = ""
+                    )
+                )
+                val normalizedFile = File(cacheDir, "${safePrefix}_vk_h264.mp4")
+                val normalizedResult = mediaTools.normalizeFileToVkH264(
+                    sourceFile = downloadedFile,
+                    outputFile = normalizedFile,
+                    onProgress = { p ->
+                        onProgress(
+                            DownloadProgressUpdate(
+                                progress = 0.84f + (p * 0.11f),
+                                stageLabel = "Перекодировка H.264 (VK)...",
+                                speedText = "H.264",
+                                etaText = ""
+                            )
+                        )
+                    }
+                )
+                if (normalizedResult.isSuccess && normalizedFile.exists() && normalizedFile.length() > 0L) {
+                    downloadedFile.delete()
+                    downloadedFile = normalizedFile
+                } else {
+                    normalizedFile.delete()
+                }
+            }
 
             onProgress(
                 DownloadProgressUpdate(
@@ -208,7 +251,6 @@ class VideoExtractorRepository(
                 )
             )
 
-            val isAudio = quality == VideoQuality.AUDIO_M4A
             val savedUri = gallerySaver.saveToPublicGallery(
                 sourceFile = downloadedFile,
                 displayName = downloadedFile.name,
@@ -226,6 +268,132 @@ class VideoExtractorRepository(
                 )
             )
             savedUri
+        }
+    }
+
+    suspend fun downloadCoverImage(
+        thumbnailUrl: String,
+        baseName: String,
+        folderSubdir: String? = null
+    ): Result<Uri> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cacheDir = File(context.cacheDir, "clipvault_tmp").apply { mkdirs() }
+            val cleanBase = baseName
+                .replace(Regex("[^a-zA-Z0-9а-яА-Я_-]"), "_")
+                .take(36)
+                .ifBlank { "cover" }
+            val outFile = File(cacheDir, "${cleanBase}_cover_${System.currentTimeMillis()}.jpg")
+
+            val req = Request.Builder()
+                .url(thumbnailUrl)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("Сервер не отдал обложку (${resp.code})")
+                val bytes = resp.body?.bytes() ?: error("Пустой ответ при загрузке обложки")
+                outFile.writeBytes(bytes)
+            }
+
+            gallerySaver.saveImageToPictures(
+                sourceFile = outFile,
+                displayName = outFile.name,
+                folderSubdir = folderSubdir
+            ).also {
+                outFile.delete()
+            }
+        }
+    }
+
+    suspend fun downloadSubtitles(
+        link: DetectedVideoLink,
+        baseName: String,
+        folderSubdir: String? = null
+    ): Result<Uri> = withContext(Dispatchers.IO) {
+        runCatching {
+            ClipVaultApp.ensureInitialized(context, tryUpdate = false)
+            val targetUrl = resolveTargetUrl(link)
+            val cacheDir = File(context.cacheDir, "clipvault_subs").apply { mkdirs() }
+            val safePrefix = "sub_${System.currentTimeMillis()}"
+            val outputTemplate = File(cacheDir, "$safePrefix.%(ext)s").absolutePath
+
+            val request = YoutubeDLRequest(targetUrl).apply {
+                addOption("--skip-download")
+                addOption("--no-playlist")
+                addOption("--write-subs")
+                addOption("--write-auto-subs")
+                addOption("--sub-langs", "ru,en,ru.*,en.*")
+                addOption("--sub-format", "srt/vtt/best")
+                addOption("--convert-subs", "srt")
+                addOption("-o", outputTemplate)
+            }
+            YoutubeDL.getInstance().execute(request, safePrefix)
+
+            val subFile = cacheDir.listFiles()
+                ?.firstOrNull {
+                    it.name.startsWith(safePrefix) &&
+                        (it.name.endsWith(".srt", true) || it.name.endsWith(".vtt", true)) &&
+                        it.length() > 0L
+                }
+                ?: error("Для этого видео нет доступных субтитров")
+
+            val cleanBase = baseName
+                .replace(Regex("[^a-zA-Z0-9а-яА-Я_-]"), "_")
+                .take(36)
+                .ifBlank { "subtitles" }
+            val ext = subFile.extension.lowercase().ifBlank { "srt" }
+            val displayName = "${cleanBase}_${System.currentTimeMillis()}.$ext"
+
+            gallerySaver.saveDocumentToDownloads(
+                sourceFile = subFile,
+                displayName = displayName,
+                mimeType = "text/plain",
+                folderSubdir = folderSubdir
+            ).also {
+                cacheDir.listFiles()
+                    ?.filter { it.name.startsWith(safePrefix) }
+                    ?.forEach { it.delete() }
+            }
+        }
+    }
+
+    private fun needsVkH264Normalization(file: File): Boolean {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            var hasVideo = false
+            var needsTranscode = false
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME)?.lowercase().orEmpty()
+                if (mime.startsWith("video/")) {
+                    hasVideo = true
+                    if (mime != MediaFormat.MIMETYPE_VIDEO_AVC) {
+                        needsTranscode = true
+                        break
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                        format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)
+                    ) {
+                        val transfer = format.getInteger(MediaFormat.KEY_COLOR_TRANSFER)
+                        if (transfer == MediaFormat.COLOR_TRANSFER_ST2084 ||
+                            transfer == MediaFormat.COLOR_TRANSFER_HLG
+                        ) {
+                            needsTranscode = true
+                            break
+                        }
+                    }
+                } else if (mime.startsWith("audio/")) {
+                    if (mime != MediaFormat.MIMETYPE_AUDIO_AAC) {
+                        needsTranscode = true
+                        break
+                    }
+                }
+            }
+            hasVideo && needsTranscode
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { extractor.release() }
         }
     }
 
@@ -258,7 +426,6 @@ class VideoExtractorRepository(
             val formatSpec = when {
                 compatibilityFallback -> "bestvideo+bestaudio/best"
                 link.platform == VideoPlatform.TIKTOK -> {
-                    // Предпочитаем чистый поток без водяного знака TikTok
                     "best[format_id!*=-watermark][vcodec^=avc1][height<=$h]/" +
                         "best[format_id!*=-watermark][height<=$h]/" +
                         "bestvideo[height<=$h]+bestaudio/best[height<=$h]/best"
@@ -273,6 +440,7 @@ class VideoExtractorRepository(
             }
             addOption("-f", formatSpec)
             addOption("--merge-output-format", "mp4")
+            addOption("--remux-video", "mp4")
             if (!compatibilityFallback) {
                 addOption("--embed-metadata")
             }
@@ -287,7 +455,7 @@ class VideoExtractorRepository(
     ) {
         YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
             onLogLine(line)
-            val normalized = (progress / 100f).coerceIn(0.05f, 0.94f)
+            val normalized = (progress / 100f).coerceIn(0.05f, 0.82f)
             val speed = speedRegex.find(line)?.value ?: ""
             val eta = if (etaInSeconds > 0) "~${etaInSeconds}с" else ""
             val stage = if (progress >= 98f) "Сборка MP4 (FFmpeg)..." else "Загрузка видеопотока..."
@@ -305,7 +473,9 @@ class VideoExtractorRepository(
     private fun resolveTargetUrl(link: DetectedVideoLink): String {
         val shouldFollowShortLink =
             (link.platform == VideoPlatform.INSTAGRAM && link.canonicalUrl.contains("/share/")) ||
-                (link.platform == VideoPlatform.TIKTOK && (link.canonicalUrl.contains("vm.tiktok.com") || link.canonicalUrl.contains("vt.tiktok.com") || link.canonicalUrl.contains("/t/")))
+                (link.platform == VideoPlatform.TIKTOK && (link.canonicalUrl.contains("vm.tiktok.com") || link.canonicalUrl.contains("vt.tiktok.com") || link.canonicalUrl.contains("/t/"))) ||
+                (link.platform == VideoPlatform.PINTEREST && link.canonicalUrl.contains("pin.it")) ||
+                (link.platform == VideoPlatform.REDDIT && link.canonicalUrl.contains("/s/"))
 
         if (shouldFollowShortLink) {
             val resolved = runCatching {
@@ -379,6 +549,35 @@ class VideoExtractorRepository(
                 title = title,
                 author = author,
                 description = "$title\nАвтор: @$author\nИсточник: $canonicalUrl",
+                durationSec = 0L,
+                thumbnailUrl = thumb
+            )
+        }
+    }
+
+    private fun fetchRedditMetadata(canonicalUrl: String): VideoMetadata? {
+        if (!canonicalUrl.contains("reddit.com/r/")) return null
+        val jsonUrl = canonicalUrl.trimEnd('/') + ".json"
+        val req = Request.Builder()
+            .url(jsonUrl)
+            .header("User-Agent", "android:com.clipvault.app:v1.0.0")
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val body = resp.body?.string() ?: return null
+            val arr = json.parseToJsonElement(body).jsonArray
+            val postData = arr.firstOrNull()?.jsonObject
+                ?.get("data")?.jsonObject
+                ?.get("children")?.jsonArray
+                ?.firstOrNull()?.jsonObject
+                ?.get("data")?.jsonObject ?: return null
+            val title = postData["title"]?.jsonPrimitive?.content ?: return null
+            val subreddit = postData["subreddit_name_prefixed"]?.jsonPrimitive?.content ?: "Reddit"
+            val thumb = postData["thumbnail"]?.jsonPrimitive?.content?.takeIf { it.startsWith("http") }
+            return VideoMetadata(
+                title = title,
+                author = subreddit,
+                description = "$title\nСообщество: $subreddit\nИсточник: $canonicalUrl",
                 durationSec = 0L,
                 thumbnailUrl = thumb
             )

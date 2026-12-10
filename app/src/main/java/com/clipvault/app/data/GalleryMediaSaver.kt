@@ -74,19 +74,8 @@ class GalleryMediaSaver(private val context: Context) {
         isAudio: Boolean,
         folderSubdir: String? = null
     ): Uri {
-        val resolver = context.contentResolver
         val mimeType = if (isAudio) "audio/mp4" else "video/mp4"
-        val cleanSubdir = folderSubdir
-            ?.trim()
-            ?.replace(Regex("[^a-zA-Z0-9_-]"), "")
-            ?.takeIf { it.isNotEmpty() }
         val baseDir = if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
-        val relativeDir = if (cleanSubdir != null) {
-            "$baseDir/ClipVault/$cleanSubdir"
-        } else {
-            "$baseDir/ClipVault"
-        }
-
         val collectionUri = if (isAudio) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -99,6 +88,90 @@ class GalleryMediaSaver(private val context: Context) {
             } else {
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             }
+        }
+        return saveFileToCollection(
+            sourceFile = sourceFile,
+            displayName = displayName,
+            mimeType = mimeType,
+            baseDir = baseDir,
+            collectionUri = collectionUri,
+            folderSubdir = folderSubdir
+        )
+    }
+
+    fun saveImageToPictures(
+        sourceFile: File,
+        displayName: String,
+        folderSubdir: String? = null
+    ): Uri {
+        val collectionUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+        return saveFileToCollection(
+            sourceFile = sourceFile,
+            displayName = displayName,
+            mimeType = "image/jpeg",
+            baseDir = Environment.DIRECTORY_PICTURES,
+            collectionUri = collectionUri,
+            folderSubdir = folderSubdir
+        )
+    }
+
+    fun saveDocumentToDownloads(
+        sourceFile: File,
+        displayName: String,
+        mimeType: String = "text/plain",
+        folderSubdir: String? = null
+    ): Uri {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return saveFileToCollection(
+                sourceFile = sourceFile,
+                displayName = displayName,
+                mimeType = mimeType,
+                baseDir = Environment.DIRECTORY_DOWNLOADS,
+                collectionUri = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                folderSubdir = folderSubdir
+            )
+        }
+        @Suppress("DEPRECATION")
+        val publicRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val cleanSubdir = sanitizeSubdir(folderSubdir)
+        val targetDir = File(publicRoot, if (cleanSubdir != null) "ClipVault/$cleanSubdir" else "ClipVault")
+            .apply { mkdirs() }
+        val targetFile = File(targetDir, displayName)
+        sourceFile.copyTo(targetFile, overwrite = true)
+        MediaScannerConnection.scanFile(
+            context,
+            arrayOf(targetFile.absolutePath),
+            arrayOf(mimeType),
+            null
+        )
+        return Uri.fromFile(targetFile)
+    }
+
+    private fun sanitizeSubdir(folderSubdir: String?): String? {
+        return folderSubdir
+            ?.trim()
+            ?.replace(Regex("[^a-zA-Z0-9_-]"), "")
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun saveFileToCollection(
+        sourceFile: File,
+        displayName: String,
+        mimeType: String,
+        baseDir: String,
+        collectionUri: Uri,
+        folderSubdir: String?
+    ): Uri {
+        val resolver = context.contentResolver
+        val cleanSubdir = sanitizeSubdir(folderSubdir)
+        val relativeDir = if (cleanSubdir != null) {
+            "$baseDir/ClipVault/$cleanSubdir"
+        } else {
+            "$baseDir/ClipVault"
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

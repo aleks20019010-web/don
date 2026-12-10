@@ -61,6 +61,30 @@ const SAMPLE_CLIPBOARD_LINKS = [
     accent: '#00E5FF',
     border: 'border-[#00E5FF]/35 hover:border-[#00E5FF]/70',
   },
+  {
+    id: 'pin',
+    label: 'Pinterest (Видео-пин)',
+    meta: 'pinterest.com/pin/123456789012345/',
+    url: 'https://www.pinterest.com/pin/123456789012345/',
+    accent: '#E60023',
+    border: 'border-[#E60023]/35 hover:border-[#E60023]/70',
+  },
+  {
+    id: 'rd',
+    label: 'Reddit (v.redd.it)',
+    meta: 'reddit.com/r/videos/comments/1abc2de/sample/',
+    url: 'https://www.reddit.com/r/videos/comments/1abc2de/sample/',
+    accent: '#FF4500',
+    border: 'border-[#FF4500]/35 hover:border-[#FF4500]/70',
+  },
+  {
+    id: 'tw',
+    label: 'Twitch Клипы',
+    meta: 'clips.twitch.tv/AwkwardHelplessSalamander',
+    url: 'https://clips.twitch.tv/AwkwardHelplessSalamander',
+    accent: '#9146FF',
+    border: 'border-[#9146FF]/35 hover:border-[#9146FF]/70',
+  },
 ];
 
 export default function App() {
@@ -176,7 +200,7 @@ export default function App() {
                 Kotlin 2.0 · Jetpack Compose · Неоновый стекломорфизм · Android 8–15
               </p>
               <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-white leading-[1.12]">
-                Загрузчик видео в неоновом стекломорфизме: 6 площадок без рекламы
+                Загрузчик и локальная видеостудия без рекламы
               </h1>
               <div
                 className="h-1 w-32 rounded-full"
@@ -185,40 +209,52 @@ export default function App() {
                 }}
               />
               <p className="text-base text-[#B6C6E3] leading-relaxed max-w-[62ch]">
-                YouTube, Instagram Reels, TikTok (без водяного знака), VK Видео, X и Rutube.
-                Автоперехват буфера обмена, локальное сжатие и обрезка видео, извлечение аудио M4A и
-                быстрая отправка готового файла прямо в мессенджеры.
+                9 площадок, пакетная очередь из нескольких ссылок, авто-H.264 для VK, обновление yt-dlp в настройках
+                и встроенная видеостудия на Media3: таймлайн, разрезка, скорость, фильтры, логотип/водяной знак, текст,
+                формат 9:16 и фоновая музыка.
               </p>
             </div>
 
             {/* Interactive Clipboard Auto-Prompt Tester */}
             <div className="rounded-2xl border border-[#00E5FF]/25 neon-glass p-6 space-y-4">
-              <div className="space-y-1">
-                <h2 className="font-display text-lg font-semibold text-white">
-                  Проверка автоперехвата из буфера обмена
-                </h2>
-                <p className="text-sm text-[#A7B7D6]">
-                  Нажмите на любую площадку, чтобы имитировать копирование ссылки — экран смартфона
-                  справа сразу откроет шторку загрузки.
-                </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <h2 className="font-display text-lg font-semibold text-white">
+                    Проверка автоперехвата из буфера обмена
+                  </h2>
+                  <p className="text-sm text-[#A7B7D6]">
+                    Нажмите на площадку или тест пакета — смартфон справа откроет загрузку, обложку или очередь.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleSimulateClipboard(
+                      'https://www.tiktok.com/@scout2015/video/6718335390845095173\nhttps://www.instagram.com/reel/C9xK2mLpQ8v/\nhttps://vk.com/video-22822305_456241864'
+                    )
+                  }
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold border border-[#00FF9D]/55 bg-[#00FF9D]/14 text-[#00FF9D] hover:bg-[#00FF9D]/22 transition-colors whitespace-nowrap"
+                >
+                  Тест пакета (3 ссылки)
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {SAMPLE_CLIPBOARD_LINKS.map((sample) => (
                   <button
                     key={sample.id}
                     type="button"
                     onClick={() => void handleSimulateClipboard(sample.url)}
-                    className={`w-full min-h-[48px] rounded-xl border ${sample.border} neon-glass-soft hover:bg-white/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors`}
+                    className={`w-full min-h-[48px] rounded-xl border ${sample.border} neon-glass-soft hover:bg-white/[0.06] px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-colors`}
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-white truncate">{sample.label}</p>
-                      <p className="text-[11px] font-mono text-[#9BB0D4] truncate mt-0.5">
+                      <p className="text-xs font-medium text-white truncate">{sample.label}</p>
+                      <p className="text-[10px] font-mono text-[#9BB0D4] truncate mt-0.5">
                         {sample.meta}
                       </p>
                     </div>
                     <ClipboardCopy
-                      className="w-4 h-4 shrink-0"
+                      className="w-3.5 h-3.5 shrink-0"
                       style={{ color: sample.accent }}
                     />
                   </button>
@@ -313,8 +349,8 @@ export default function App() {
                 Исходный код Android-проекта на Kotlin
               </h2>
               <p className="text-sm text-[#A7B7D6]">
-                Полная структура Android Studio: Jetpack Compose UI, Theme.kt со стекломорфизмом,
-                ClipboardLinkMonitor, VideoExtractorRepository и GalleryMediaSaver.
+                Полная структура Android Studio: Jetpack Compose UI, Media3 Transformer,
+                ClipboardLinkMonitor (9 площадок), VideoExtractorRepository и GalleryMediaSaver.
               </p>
             </div>
             <button
@@ -338,7 +374,7 @@ export default function App() {
             </h2>
             <p className="text-sm text-[#A7B7D6]">
               Три ключевых модуля обеспечивают совместимость с современными ограничениями Android
-              10–15 и высокое качество итоговых видеофайлов.
+              10–15 и публикацию в соцсети без сбоев.
             </p>
           </div>
 
@@ -352,35 +388,33 @@ export default function App() {
                 Android запрещает фоновое чтение буфера обмена. Поэтому{' '}
                 <code className="text-xs text-[#9CF4FF]">MainActivity.onWindowFocusChanged</code>{' '}
                 проверяет <code className="text-xs text-[#9CF4FF]">ClipboardManager</code> в момент
-                возврата фокуса, избегает повторного показа уже обработанного URL и дополнительно
-                поддерживает системное меню «Поделиться».
+                возврата фокуса, а кнопка «Поделиться» открывает системный выбор (VK, Telegram и др.).
               </p>
             </article>
 
             <article className="rounded-2xl border border-[#00FF9D]/30 neon-glass p-6 space-y-3">
               <Layers className="w-5 h-5 text-[#00FF9D]" />
               <h3 className="font-display text-lg font-semibold text-white">
-                02. Извлечение до 4K и FFmpeg
+                02. Авто-H.264 и Видеостудия Media3
               </h3>
               <p className="text-sm text-[#B6C6E3] leading-relaxed">
-                YouTube и Rutube отдают видео 1080p/4K отдельно от звуковой дорожки.{' '}
-                <code className="text-xs text-[#A8FFD9]">youtubedl-android</code> и встроенный{' '}
-                <code className="text-xs text-[#A8FFD9]">FFmpeg</code> скачивают лучшие потоки H.264 +
-                AAC и собирают совместимый MP4 без потери качества.
+                <code className="text-xs text-[#A8FFD9]">MediaExtractor</code> проверяет кодек
+                видео и через <code className="text-xs text-[#A8FFD9]">Media3 Transformer</code>{' '}
+                приводит ролик к SDR H.264 MP4 для VK. Внутри также работает полная Видеостудия:
+                таймлайн, фильтры, логотипы/водяные знаки, титры и музыка.
               </p>
             </article>
 
             <article className="rounded-2xl border border-[#FF2E63]/30 neon-glass p-6 space-y-3">
               <FolderCheck className="w-5 h-5 text-[#FF2E63]" />
               <h3 className="font-display text-lg font-semibold text-white">
-                03. Сохранение в Галерею
+                03. Галерея, обложки и субтитры
               </h3>
               <p className="text-sm text-[#B6C6E3] leading-relaxed">
-                <code className="text-xs text-[#FFB3C6]">GalleryMediaSaver</code> записывает готовый
-                файл через <code className="text-xs text-[#FFB3C6]">MediaStore.Video.Media</code> в
-                публичный каталог <code className="text-xs text-[#FFB3C6]">Movies/ClipVault</code> с
-                флагом <code className="text-xs text-[#FFB3C6]">IS_PENDING</code>, благодаря чему видео
-                сразу индексируется и открывается в Галерее.
+                <code className="text-xs text-[#FFB3C6]">GalleryMediaSaver</code> записывает видео в{' '}
+                <code className="text-xs text-[#FFB3C6]">Movies/ClipVault</code>, обложки в{' '}
+                <code className="text-xs text-[#FFB3C6]">Pictures/ClipVault</code>, а субтитры SRT в{' '}
+                <code className="text-xs text-[#FFB3C6]">Downloads/ClipVault</code>.
               </p>
             </article>
           </div>
@@ -437,11 +471,11 @@ export default function App() {
                 <span className="font-semibold text-[#FF2E63]">5–20 МБ/с</span>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <span className="text-[#A7B7D6]">Instagram Reels</span>
+                <span className="text-[#A7B7D6]">Instagram / TikTok / Pinterest</span>
                 <span className="font-semibold text-[#00FF9D]">10–30 МБ/с (1–3 сек)</span>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <span className="text-[#A7B7D6]">Rutube (HLS-поток)</span>
+                <span className="text-[#A7B7D6]">Rutube / Reddit / Twitch</span>
                 <span className="font-semibold text-[#00E5FF]">8–25 МБ/с</span>
               </div>
             </div>
