@@ -518,7 +518,7 @@ class MediaToolsProcessor(
     ): Result<Unit> = runCatching {
         val mediaItem = MediaItem.fromUri(Uri.fromFile(sourceFile))
         val editedItem = EditedMediaItem.Builder(mediaItem).build()
-        val sequence = EditedMediaItemSequence(listOf(editedItem))
+        val sequence = EditedMediaItemSequence.Builder(listOf(editedItem)).build()
         val composition = Composition.Builder(listOf(sequence))
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
@@ -570,7 +570,7 @@ class MediaToolsProcessor(
             val items = allUris.map { uri ->
                 EditedMediaItem.Builder(MediaItem.Builder().setUri(uri).build()).build()
             }
-            val sequence = EditedMediaItemSequence(items)
+            val sequence = EditedMediaItemSequence.Builder(items).build()
             Composition.Builder(listOf(sequence))
                 .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
                 .build()
@@ -618,7 +618,7 @@ class MediaToolsProcessor(
                 MediaToolAction.TRIM,
                 MediaToolAction.CONCAT_CLIPS -> Unit
             }
-            val sequence = EditedMediaItemSequence(listOf(editedBuilder.build()))
+            val sequence = EditedMediaItemSequence.Builder(listOf(editedBuilder.build())).build()
             Composition.Builder(listOf(sequence)).build()
         }
 
