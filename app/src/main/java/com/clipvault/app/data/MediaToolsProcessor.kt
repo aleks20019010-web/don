@@ -358,11 +358,8 @@ class MediaToolsProcessor(
             if (index >= 0) editedBuilder.build() else editedBuilder.build()
         }
 
-        val videoSequenceBuilder = EditedMediaItemSequence.Builder(editedVideoItems)
-        if (hasBgAudio) {
-            videoSequenceBuilder.experimentalSetForceAudioTrack(true)
-        }
-        val sequences = mutableListOf(videoSequenceBuilder.build())
+        val videoSequence = EditedMediaItemSequence.Builder(editedVideoItems).build()
+        val sequences = mutableListOf(videoSequence)
 
         project.bgAudioUri?.let { audioUri ->
             val bgEdited = EditedMediaItem.Builder(MediaItem.fromUri(audioUri))
