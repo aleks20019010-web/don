@@ -72,7 +72,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
 
-    // Движок извлечения потоков и склейки видео+аудио в MP4
+    // Движок извлечения потоков, многопоточный aria2c и склейка MP4
     implementation(libs.youtubedl.library)
     implementation(libs.youtubedl.ffmpeg)
+    implementation(libs.youtubedl.aria2c)
 }

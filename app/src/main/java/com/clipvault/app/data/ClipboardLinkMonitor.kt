@@ -21,10 +21,11 @@ data class DetectedVideoLink(
     val canonicalUrl: String,
     val platform: VideoPlatform,
     val videoId: String,
-    val playlistId: String? = null
+    val playlistId: String? = null,
+    val playlistUrl: String? = null
 ) {
     val isPurePlaylist: Boolean
-        get() = platform == VideoPlatform.YOUTUBE && playlistId != null && videoId == playlistId
+        get() = playlistId != null && (videoId == playlistId || videoId == "pl_$playlistId")
 }
 
 sealed interface ClipboardInspectResult {
@@ -121,6 +122,9 @@ class ClipboardLinkMonitor(private val context: Context) {
         )
 
         private val VK_ID_REGEX = Regex("""(video|clip)(-?\d+_\d+)""", RegexOption.IGNORE_CASE)
+        private val VK_PLAYLIST_ID_REGEX = Regex("""^-?\d+(?:_-?\d+)?$""")
+        private val VK_Z_PLAYLIST_REGEX = Regex("""(?:pl|album)_?(-?\d+_-?\d+)""", RegexOption.IGNORE_CASE)
+        private val VK_ALBUM_SECTION_REGEX = Regex("""album_(\d+)""", RegexOption.IGNORE_CASE)
         private val PLAYLIST_ID_REGEX = Regex("""^[a-zA-Z0-9_-]{4,80}$""")
 
         private fun sanitizePlaylistParam(rawList: String?, allowShort: Boolean): String? {
@@ -165,7 +169,8 @@ class ClipboardLinkMonitor(private val context: Context) {
                         canonicalUrl = "https://www.youtube.com/watch?v=$id",
                         platform = VideoPlatform.YOUTUBE,
                         videoId = id,
-                        playlistId = listId
+                        playlistId = listId,
+                        playlistUrl = listId?.let { "https://www.youtube.com/playlist?list=$it" }
                     )
                 }
                 host.endsWith("youtube.com") -> {
@@ -173,12 +178,14 @@ class ClipboardLinkMonitor(private val context: Context) {
                     val rawList = uri.getQueryParameter("list")
                     if (segs.firstOrNull() == "playlist") {
                         val listId = sanitizePlaylistParam(rawList, allowShort = true) ?: return null
+                        val plUrl = "https://www.youtube.com/playlist?list=$listId"
                         return DetectedVideoLink(
                             rawUrl = normalized,
-                            canonicalUrl = "https://www.youtube.com/playlist?list=$listId",
+                            canonicalUrl = plUrl,
                             platform = VideoPlatform.YOUTUBE,
                             videoId = listId,
-                            playlistId = listId
+                            playlistId = listId,
+                            playlistUrl = plUrl
                         )
                     }
                     val vId = uri.getQueryParameter("v")?.takeIf { it.length in 6..20 }
@@ -187,12 +194,14 @@ class ClipboardLinkMonitor(private val context: Context) {
                     } else null
                     val id = vId ?: pathId ?: run {
                         val listOnly = sanitizePlaylistParam(rawList, allowShort = true) ?: return null
+                        val plUrl = "https://www.youtube.com/playlist?list=$listOnly"
                         return DetectedVideoLink(
                             rawUrl = normalized,
-                            canonicalUrl = "https://www.youtube.com/playlist?list=$listOnly",
+                            canonicalUrl = plUrl,
                             platform = VideoPlatform.YOUTUBE,
                             videoId = listOnly,
-                            playlistId = listOnly
+                            playlistId = listOnly,
+                            playlistUrl = plUrl
                         )
                     }
                     val listId = sanitizePlaylistParam(rawList, allowShort = false)
@@ -201,7 +210,8 @@ class ClipboardLinkMonitor(private val context: Context) {
                         canonicalUrl = "https://www.youtube.com/watch?v=$id",
                         platform = VideoPlatform.YOUTUBE,
                         videoId = id,
-                        playlistId = listId
+                        playlistId = listId,
+                        playlistUrl = listId?.let { "https://www.youtube.com/playlist?list=$it" }
                     )
                 }
                 host.endsWith("instagram.com") -> {
@@ -266,17 +276,46 @@ class ClipboardLinkMonitor(private val context: Context) {
                     )
                 }
                 host.endsWith("vk.com") || host.endsWith("vk.ru") || host.endsWith("vkvideo.ru") -> {
+                    val domain = if (host.endsWith("vkvideo.ru")) "vkvideo.ru" else "vk.com"
+                    val segs = uri.pathSegments
                     val zParam = uri.getQueryParameter("z")
+                    val sectionParam = uri.getQueryParameter("section")
+
+                    val plSegIdx = segs.indexOf("playlist")
+                    val pathPlaylistId = if (plSegIdx >= 0 && plSegIdx + 1 < segs.size) {
+                        segs[plSegIdx + 1].takeIf { VK_PLAYLIST_ID_REGEX.matches(it) }
+                    } else null
+
+                    val zPlaylistId = zParam?.let { VK_Z_PLAYLIST_REGEX.find(it)?.groupValues?.getOrNull(1) }
+
+                    val videosSeg = segs.firstOrNull { it.startsWith("videos") && it.length > 6 }
+                    val ownerFromVideos = videosSeg?.removePrefix("videos")?.takeIf { Regex("""^-?\d+$""").matches(it) }
+                    val albumFromSection = sectionParam?.let { VK_ALBUM_SECTION_REGEX.find(it)?.groupValues?.getOrNull(1) }
+                    val albumPlaylistId = if (ownerFromVideos != null && albumFromSection != null) {
+                        "${ownerFromVideos}_$albumFromSection"
+                    } else null
+
+                    val resolvedPlaylistId = pathPlaylistId ?: zPlaylistId ?: albumPlaylistId
+                    val resolvedPlaylistUrl = when {
+                        pathPlaylistId != null || zPlaylistId != null -> {
+                            val id = pathPlaylistId ?: zPlaylistId!!
+                            "https://$domain/playlist/$id"
+                        }
+                        albumPlaylistId != null -> "https://$domain/videos$ownerFromVideos?section=album_$albumFromSection"
+                        else -> null
+                    }
+
                     val match = (zParam?.let { VK_ID_REGEX.find(it) }) ?: VK_ID_REGEX.find(normalized)
                     if (match != null) {
                         val kind = match.groupValues[1].lowercase()
                         val numericId = match.groupValues[2]
-                        val domain = if (host.endsWith("vkvideo.ru")) "vkvideo.ru" else "vk.com"
                         DetectedVideoLink(
                             rawUrl = normalized,
                             canonicalUrl = "https://$domain/$kind$numericId",
                             platform = VideoPlatform.VK,
-                            videoId = "${kind}$numericId"
+                            videoId = "${kind}$numericId",
+                            playlistId = resolvedPlaylistId,
+                            playlistUrl = resolvedPlaylistUrl
                         )
                     } else {
                         val oid = uri.getQueryParameter("oid")
@@ -284,11 +323,55 @@ class ClipboardLinkMonitor(private val context: Context) {
                         if (!oid.isNullOrBlank() && !vid.isNullOrBlank()) {
                             DetectedVideoLink(
                                 rawUrl = normalized,
-                                canonicalUrl = "https://vk.com/video${oid}_$vid",
+                                canonicalUrl = "https://$domain/video${oid}_$vid",
                                 platform = VideoPlatform.VK,
-                                videoId = "video${oid}_$vid"
+                                videoId = "video${oid}_$vid",
+                                playlistId = resolvedPlaylistId,
+                                playlistUrl = resolvedPlaylistUrl
                             )
-                        } else null
+                        } else if (resolvedPlaylistId != null && resolvedPlaylistUrl != null) {
+                            DetectedVideoLink(
+                                rawUrl = normalized,
+                                canonicalUrl = resolvedPlaylistUrl,
+                                platform = VideoPlatform.VK,
+                                videoId = "pl_$resolvedPlaylistId",
+                                playlistId = resolvedPlaylistId,
+                                playlistUrl = resolvedPlaylistUrl
+                            )
+                        } else {
+                            val handle = when {
+                                segs.size >= 2 && segs[0] == "video" && segs[1].startsWith("@") -> segs[1]
+                                host.endsWith("vkvideo.ru") && segs.firstOrNull()?.startsWith("@") == true -> segs[0]
+                                else -> null
+                            }
+                            when {
+                                handle != null -> {
+                                    val channelUrl = "https://$domain/video/$handle/all"
+                                    val plKey = "pl_${handle.removePrefix("@")}"
+                                    DetectedVideoLink(
+                                        rawUrl = normalized,
+                                        canonicalUrl = channelUrl,
+                                        platform = VideoPlatform.VK,
+                                        videoId = plKey,
+                                        playlistId = plKey,
+                                        playlistUrl = channelUrl
+                                    )
+                                }
+                                ownerFromVideos != null -> {
+                                    val channelUrl = "https://$domain/videos$ownerFromVideos"
+                                    val plKey = "pl_$ownerFromVideos"
+                                    DetectedVideoLink(
+                                        rawUrl = normalized,
+                                        canonicalUrl = channelUrl,
+                                        platform = VideoPlatform.VK,
+                                        videoId = plKey,
+                                        playlistId = plKey,
+                                        playlistUrl = channelUrl
+                                    )
+                                }
+                                else -> null
+                            }
+                        }
                     }
                 }
                 host.endsWith("x.com") || host.endsWith("twitter.com") ||

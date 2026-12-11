@@ -9,7 +9,7 @@
 - **YouTube / Shorts / Плейлисты** (до 4K UHD или аудио M4A, выборочная загрузка из плейлистов, обложки, субтитры `.srt`)
 - **Instagram** (Reels, Posts, `/share/`)
 - **TikTok** (без водяного знака)
-- **VK Видео / VK Клипы**
+- **VK Видео / VK Клипы / Плейлисты** (`vk.com/video/playlist/...`, `vkvideo.ru/playlist/...`, альбомы `section=album_...`, каналы)
 - **X (Twitter)**
 - **Rutube** (включая приватные ссылки и Shorts)
 - **Pinterest** (видео-пины и `pin.it`)
@@ -21,7 +21,8 @@
 ## Что внутри (4 вкладки)
 
 ### 1. Загрузки
-- **Плейлисты YouTube (`youtube.com/playlist?list=...`)** — загрузка целых плейлистов и подборок: отображение списка всех доступных видео с длительностью, чекбоксы выбора, автоопределение уже скачанных роликов, выбор качества (`4K`, `1080p`, `720p`, `M4A`) и сохранение в отдельную подпапку по названию плейлиста. При ссылке на ролик с параметром `&list=...` в шторке появляется кнопка **«Открыть весь плейлист YouTube»**.
+- **Плейлисты YouTube и VK Видео (`youtube.com/playlist?list=...`, `vkvideo.ru/playlist/...`, `vk.com/videos-...?section=album_...`)** — загрузка целых плейлистов, альбомов и видеоканалов: список всех роликов с длительностью, чекбоксы выбора, автоопределение уже скачанных видео, выбор качества (`4K`, `1080p`, `720p`, `M4A`) и сохранение в отдельную подпапку по названию плейлиста. При открытии видео из состава плейлиста в шторке появляется кнопка **«Открыть весь плейлист»**.
+- **Ускорение загрузки до 16 потоков (Aria2c + `--force-ipv4`)** — нативный `libaria2c.so` (`-x 16 -s 16 -k 1M`) и `--concurrent-fragments 12` с автоматическим fallback-повтором разгоняют скачивание роликов с VK Видео, YouTube и HLS-потоков.
 - **Одиночная и пакетная загрузка (Batch Queue)** — вставьте 1 ссылку или сразу список из 2–10+ ссылок (через поле ввода, буфер обмена или «Поделиться»). Приложение распознаёт все URL, помечает дубликаты, позволяет выбрать общее качество и качает очередь по 2 ролика параллельно (`Semaphore(2)`).
 - **Умный перехват ссылок** — авточтение буфера обмена при возврате фокуса (`ClipboardManager`, Android 10–15), кнопка **«Из буфера»** и приём из системного меню **«Поделиться»**.
 - **Авто-совместимость для VK и мессенджеров (H.264)** — проверка кодеков через `MediaExtractor` и автоматическая перекодировка HEVC / VP9 / AV1 / 10-bit HDR в стандартный SDR H.264 + AAC MP4, чтобы ролики без проблем публиковались в группы VK.
@@ -56,7 +57,7 @@
 | --- | --- |
 | Язык и UI | Kotlin 2.0, Jetpack Compose, Material 3 |
 | Видеодвижок и монтаж | AndroidX Media3 (`ExoPlayer`, `Transformer`, `Effect`, `BitmapOverlay`, `TextOverlay`) |
-| Извлечение и аудио | `youtubedl-android` (`yt-dlp`), `FFmpeg`, `OkHttp`, `MediaExtractor` |
+| Извлечение и аудио | `youtubedl-android` (`yt-dlp`), `Aria2c` (`libaria2c.so`, 16 потоков), `FFmpeg`, `OkHttp`, `MediaExtractor` |
 | Медиахранилище | `MediaStore` (`Movies/`, `Music/`, `Pictures/`, `Downloads/`) |
 | Графика и фон | `AGSL RuntimeShader`, `Coil` |
 
@@ -67,11 +68,11 @@
 ```text
 ├── .github/workflows/android-apk.yml          # Автосборка единого app-debug.apk в GitHub Actions
 ├── app/src/main/java/com/clipvault/app/
-│   ├── ClipVaultApp.kt                        # Инициализация YoutubeDL, FFmpeg и ручное/автообновление yt-dlp
-│   ├── MainActivity.kt                        # Навигация (4 вкладки), Share-intent, шторки и удаление MediaStore
+│   ├── ClipVaultApp.kt                        # Инициализация YoutubeDL, FFmpeg, Aria2c и авто/ручное обновление yt-dlp
+│   ├── MainActivity.kt                        # Навигация (4 вкладки), Share-intent, шторки плейлистов и удаление MediaStore
 │   ├── data/
-│   │   ├── ClipboardLinkMonitor.kt            # Одиночный и пакетный парсинг URL (9 площадок)
-│   │   ├── VideoExtractorRepository.kt        # Извлечение, авто-H.264 для VK, обложки, субтитры, retry
+│   │   ├── ClipboardLinkMonitor.kt            # Одиночный/пакетный парсинг URL и плейлистов YouTube/VK (9 площадок)
+│   │   ├── VideoExtractorRepository.kt        # Извлечение, Aria2c x16 + IPv4, плейлисты, авто-H.264 для VK, retry
 │   │   ├── MediaToolsProcessor.kt             # Движок Видеостудии (таймлайн/фильтры/логотипы/текст/музыка) и быстрые инструменты Media3
 │   │   ├── GalleryMediaSaver.kt               # Запись/удаление в MediaStore (Movies/Music/Pictures/Downloads)
 │   │   └── DownloadForegroundService.kt       # Уведомление и прогресс фоновой загрузки

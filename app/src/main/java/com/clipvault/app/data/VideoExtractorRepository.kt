@@ -48,7 +48,8 @@ data class PlaylistVideoEntry(
     val thumbnailUrl: String?
 )
 
-data class YoutubePlaylistInfo(
+data class VideoPlaylistInfo(
+    val platform: VideoPlatform,
     val playlistId: String,
     val playlistUrl: String,
     val title: String,
@@ -78,6 +79,10 @@ class VideoExtractorRepository(
 
     private val json = Json { ignoreUnknownKeys = true }
     private val speedRegex = Regex("""(\d+(?:\.\d+)?\s*[KMG]i?B/s)""")
+    private val aria2cSpeedRegex = Regex("""DL:(\d+(?:\.\d+)?)\s*([KMG]i?B)""", RegexOption.IGNORE_CASE)
+    private val aria2cPercentRegex = Regex("""\((\d{1,3})%\)""")
+    private val vkEntryIdRegex = Regex("""(video|clip)(-?\d+_\d+)""", RegexOption.IGNORE_CASE)
+    private val vkPairIdRegex = Regex("""^-?\d+_\d+$""")
 
     suspend fun fetchMetadata(link: DetectedVideoLink): VideoMetadata = withContext(Dispatchers.IO) {
         val targetUrl = resolveTargetUrl(link)
@@ -104,6 +109,7 @@ class VideoExtractorRepository(
                 addOption("--skip-download")
                 addOption("--no-playlist")
                 addOption("--no-warnings")
+                addOption("--force-ipv4")
             }
             YoutubeDL.getInstance().getInfo(request)
         }.getOrNull()
@@ -133,24 +139,34 @@ class VideoExtractorRepository(
         )
     }
 
-    suspend fun fetchYoutubePlaylist(playlistId: String): Result<YoutubePlaylistInfo> =
+    suspend fun fetchPlaylist(link: DetectedVideoLink): Result<VideoPlaylistInfo> =
         withContext(Dispatchers.IO) {
             runCatching {
                 ClipVaultApp.ensureInitialized(context, tryUpdate = false)
-                val playlistUrl = "https://www.youtube.com/playlist?list=$playlistId"
+                val playlistId = link.playlistId ?: link.videoId
+                val playlistUrl = link.playlistUrl ?: when (link.platform) {
+                    VideoPlatform.YOUTUBE -> "https://www.youtube.com/playlist?list=$playlistId"
+                    else -> link.canonicalUrl
+                }
+                val safeTag = playlistId.replace(Regex("[^a-zA-Z0-9_-]"), "").take(16).ifBlank { "pl" }
 
                 val firstAttempt = runCatching {
-                    executeFlatPlaylistJson(playlistUrl, "pl_${playlistId.take(16)}")
+                    executeFlatPlaylistJson(playlistUrl, "pl_$safeTag")
                 }
 
                 val rawOutput = if (firstAttempt.isSuccess) {
                     firstAttempt.getOrThrow()
                 } else {
                     ClipVaultApp.forceUpdateExtractor(context)
-                    executeFlatPlaylistJson(playlistUrl, "pl_fb_${playlistId.take(16)}")
+                    executeFlatPlaylistJson(playlistUrl, "pl_fb_$safeTag")
                 }
 
-                parseYoutubePlaylistJson(playlistId, playlistUrl, rawOutput)
+                parsePlaylistJson(
+                    platform = link.platform,
+                    playlistId = playlistId,
+                    playlistUrl = playlistUrl,
+                    rawOutput = rawOutput
+                )
             }
         }
 
@@ -160,6 +176,7 @@ class VideoExtractorRepository(
             addOption("--dump-single-json")
             addOption("--no-warnings")
             addOption("--ignore-errors")
+            addOption("--force-ipv4")
             addOption("--playlist-end", "100")
         }
         val response = YoutubeDL.getInstance().execute(request, processId)
@@ -170,71 +187,114 @@ class VideoExtractorRepository(
         return out
     }
 
-    private fun parseYoutubePlaylistJson(
+    private fun extractThumbFromObject(obj: JsonObject): String? {
+        val direct = obj["thumbnail"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") }
+        if (direct != null) return direct
+        return (obj["thumbnails"] as? kotlinx.serialization.json.JsonArray)
+            ?.lastOrNull()
+            ?.let { it as? JsonObject }
+            ?.get("url")?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.startsWith("http") }
+    }
+
+    private fun parsePlaylistJson(
+        platform: VideoPlatform,
         playlistId: String,
         playlistUrl: String,
         rawOutput: String
-    ): YoutubePlaylistInfo {
+    ): VideoPlaylistInfo {
         val jsonStart = rawOutput.indexOf('{')
         if (jsonStart < 0) {
-            error("YouTube не вернул данные плейлиста")
+            error("${platform.displayName} не вернул данные плейлиста")
         }
         val root = json.parseToJsonElement(rawOutput.substring(jsonStart)).jsonObject
+        val defaultTitle = if (platform == VideoPlatform.VK) "Плейлист VK Видео" else "Плейлист YouTube"
         val playlistTitle = root["title"]?.jsonPrimitive?.contentOrNull?.trim()
             ?.takeIf { it.isNotBlank() }
-            ?: "Плейлист YouTube"
+            ?: defaultTitle
         val playlistAuthor = root["uploader"]?.jsonPrimitive?.contentOrNull?.trim()
             ?.takeIf { it.isNotBlank() }
             ?: root["channel"]?.jsonPrimitive?.contentOrNull?.trim()
                 ?.takeIf { it.isNotBlank() }
-            ?: "YouTube"
+            ?: platform.displayName
 
         val entriesArray = root["entries"]?.jsonArray ?: emptyList()
         val parsedEntries = mutableListOf<PlaylistVideoEntry>()
         val seenIds = mutableSetOf<String>()
+        val vkDomain = if (playlistUrl.contains("vkvideo.ru", ignoreCase = true)) "vkvideo.ru" else "vk.com"
 
         entriesArray.forEach { elem ->
             if (elem is JsonNull) return@forEach
             val obj = (elem as? JsonObject) ?: return@forEach
-            val rawId = obj["id"]?.jsonPrimitive?.contentOrNull?.trim()
-                ?: obj["url"]?.jsonPrimitive?.contentOrNull?.trim()
-                    ?.substringAfter("v=")
-                    ?.substringBefore("&")
-                ?: return@forEach
 
-            if (rawId.length !in 6..20 || !seenIds.add(rawId)) return@forEach
-
-            val entryTitle = obj["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            if (entryTitle.isBlank() ||
-                entryTitle.equals("[Deleted video]", ignoreCase = true) ||
-                entryTitle.equals("[Private video]", ignoreCase = true)
+            val rawTitle = obj["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (rawTitle.equals("[Deleted video]", ignoreCase = true) ||
+                rawTitle.equals("[Private video]", ignoreCase = true)
             ) {
                 return@forEach
             }
 
+            val rawId = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val rawUrl = obj["webpage_url"]?.jsonPrimitive?.contentOrNull?.trim()
+                ?: obj["url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+
+            val entryLink: DetectedVideoLink
+            val fallbackThumb: String?
+
+            if (platform == VideoPlatform.VK) {
+                val vkMatch = vkEntryIdRegex.find(rawUrl) ?: vkEntryIdRegex.find(rawId)
+                val vkVideoId = when {
+                    vkMatch != null -> "${vkMatch.groupValues[1].lowercase()}${vkMatch.groupValues[2]}"
+                    vkPairIdRegex.matches(rawId) -> "video$rawId"
+                    else -> rawId.takeIf { it.isNotBlank() } ?: return@forEach
+                }
+                if (!seenIds.add(vkVideoId)) return@forEach
+
+                val videoUrl = if (rawUrl.startsWith("http", ignoreCase = true) && vkEntryIdRegex.containsMatchIn(rawUrl)) {
+                    rawUrl
+                } else {
+                    "https://$vkDomain/$vkVideoId"
+                }
+                entryLink = DetectedVideoLink(
+                    rawUrl = videoUrl,
+                    canonicalUrl = videoUrl,
+                    platform = VideoPlatform.VK,
+                    videoId = vkVideoId,
+                    playlistId = playlistId,
+                    playlistUrl = playlistUrl
+                )
+                fallbackThumb = null
+            } else {
+                val ytId = rawId.ifBlank {
+                    rawUrl.substringAfter("v=").substringBefore("&")
+                }
+                if (ytId.length !in 6..20 || !seenIds.add(ytId)) return@forEach
+                if (rawTitle.isBlank()) return@forEach
+
+                val videoUrl = "https://www.youtube.com/watch?v=$ytId"
+                entryLink = DetectedVideoLink(
+                    rawUrl = videoUrl,
+                    canonicalUrl = videoUrl,
+                    platform = VideoPlatform.YOUTUBE,
+                    videoId = ytId,
+                    playlistId = playlistId,
+                    playlistUrl = playlistUrl
+                )
+                fallbackThumb = "https://i.ytimg.com/vi/$ytId/hqdefault.jpg"
+            }
+
+            val entryTitle = rawTitle.ifBlank { "${platform.displayName} #${parsedEntries.size + 1}" }
             val entryAuthor = obj["uploader"]?.jsonPrimitive?.contentOrNull?.trim()
                 ?.takeIf { it.isNotBlank() }
                 ?: obj["channel"]?.jsonPrimitive?.contentOrNull?.trim()
                     ?.takeIf { it.isNotBlank() }
                 ?: playlistAuthor
             val durationSec = obj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong()?.coerceAtLeast(0L) ?: 0L
-            val thumb = (obj["thumbnails"] as? kotlinx.serialization.json.JsonArray)
-                ?.lastOrNull()
-                ?.let { it as? JsonObject }
-                ?.get("url")?.jsonPrimitive?.contentOrNull
-                ?.takeIf { it.startsWith("http") }
-                ?: "https://i.ytimg.com/vi/$rawId/hqdefault.jpg"
+            val thumb = extractThumbFromObject(obj) ?: fallbackThumb
 
-            val videoUrl = "https://www.youtube.com/watch?v=$rawId"
             parsedEntries += PlaylistVideoEntry(
                 index = parsedEntries.size + 1,
-                link = DetectedVideoLink(
-                    rawUrl = videoUrl,
-                    canonicalUrl = videoUrl,
-                    platform = VideoPlatform.YOUTUBE,
-                    videoId = rawId,
-                    playlistId = playlistId
-                ),
+                link = entryLink,
                 title = entryTitle,
                 author = entryAuthor,
                 durationSec = durationSec,
@@ -246,14 +306,10 @@ class VideoExtractorRepository(
             error("В плейлисте нет доступных видео (возможно, он приватный или пустой)")
         }
 
-        val playlistThumb = (root["thumbnails"] as? kotlinx.serialization.json.JsonArray)
-            ?.lastOrNull()
-            ?.let { it as? JsonObject }
-            ?.get("url")?.jsonPrimitive?.contentOrNull
-            ?.takeIf { it.startsWith("http") }
-            ?: parsedEntries.firstOrNull()?.thumbnailUrl
+        val playlistThumb = extractThumbFromObject(root) ?: parsedEntries.firstOrNull()?.thumbnailUrl
 
-        return YoutubePlaylistInfo(
+        return VideoPlaylistInfo(
+            platform = platform,
             playlistId = playlistId,
             playlistUrl = playlistUrl,
             title = playlistTitle,
@@ -563,9 +619,18 @@ class VideoExtractorRepository(
         addOption("--fragment-retries", "5")
         addOption("--geo-bypass")
         if (!compatibilityFallback) {
-            addOption("--concurrent-fragments", "4")
-            addOption("--http-chunk-size", "10M")
-            addOption("--buffer-size", "16K")
+            addOption("--force-ipv4")
+            addOption("--concurrent-fragments", "12")
+            addOption("--buffer-size", "64K")
+            if (ClipVaultApp.isAria2cReady) {
+                addOption("--downloader", "libaria2c.so")
+                addOption(
+                    "--external-downloader-args",
+                    "aria2c:--summary-interval=1 --file-allocation=none -x 16 -s 16 -k 1M --max-tries=5"
+                )
+            } else if (link.platform == VideoPlatform.YOUTUBE) {
+                addOption("--http-chunk-size", "10M")
+            }
         }
         addOption("-o", outputTemplate)
 
@@ -607,10 +672,19 @@ class VideoExtractorRepository(
     ) {
         YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
             onLogLine(line)
-            val normalized = (progress / 100f).coerceIn(0.05f, 0.82f)
-            val speed = speedRegex.find(line)?.value ?: ""
+            val effectiveProgress = if (progress > 0f) {
+                progress
+            } else {
+                aria2cPercentRegex.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: progress
+            }
+            val normalized = (effectiveProgress / 100f).coerceIn(0.05f, 0.82f)
+            val speed = speedRegex.find(line)?.value
+                ?: aria2cSpeedRegex.find(line)?.let { m ->
+                    "${m.groupValues[1]} ${m.groupValues[2]}/s"
+                }
+                ?: ""
             val eta = if (etaInSeconds > 0) "~${etaInSeconds}с" else ""
-            val stage = if (progress >= 98f) "Сборка MP4 (FFmpeg)..." else "Загрузка видеопотока..."
+            val stage = if (effectiveProgress >= 98f) "Сборка MP4 (FFmpeg)..." else "Загрузка видеопотока..."
             onProgress(
                 DownloadProgressUpdate(
                     progress = normalized,

@@ -24,8 +24,8 @@ import com.clipvault.app.data.StudioTextOverlaySpec
 import com.clipvault.app.data.VideoExtractorRepository
 import com.clipvault.app.data.VideoMetadata
 import com.clipvault.app.data.VideoPlatform
+import com.clipvault.app.data.VideoPlaylistInfo
 import com.clipvault.app.data.VideoQuality
-import com.clipvault.app.data.YoutubePlaylistInfo
 import com.clipvault.app.ui.theme.ThemeSeed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -102,8 +102,8 @@ data class MainUiState(
     val batchQueueLinks: List<DetectedVideoLink> = emptyList(),
     val batchDuplicateUrls: Set<String> = emptySet(),
     val batchSelectedQuality: VideoQuality = VideoQuality.FHD_1080,
-    val activePlaylistId: String? = null,
-    val playlistInfo: YoutubePlaylistInfo? = null,
+    val activePlaylistLink: DetectedVideoLink? = null,
+    val playlistInfo: VideoPlaylistInfo? = null,
     val isLoadingPlaylist: Boolean = false,
     val playlistError: String? = null,
     val playlistSelectedIds: Set<String> = emptySet(),
@@ -186,12 +186,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!_uiState.value.autoDetectClipboard) return
         if (_uiState.value.clipboardPromptLink != null ||
             _uiState.value.batchQueueLinks.isNotEmpty() ||
-            _uiState.value.activePlaylistId != null
+            _uiState.value.activePlaylistLink != null
         ) return
         when (val fresh = clipboardMonitor.inspectClipboardIfFresh()) {
             is ClipboardInspectResult.Found -> {
-                if (fresh.link.isPurePlaylist && fresh.link.playlistId != null) {
-                    openPlaylistById(fresh.link.playlistId)
+                if (fresh.link.isPurePlaylist) {
+                    openPlaylist(fresh.link)
                 } else {
                     presentDownloadPrompt(fresh.link)
                 }
@@ -205,8 +205,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         when (val result = clipboardMonitor.inspectClipboardForce()) {
             is ClipboardInspectResult.Found -> {
                 _uiState.update { it.copy(inputUrl = result.link.canonicalUrl) }
-                if (result.link.isPurePlaylist && result.link.playlistId != null) {
-                    openPlaylistById(result.link.playlistId)
+                if (result.link.isPurePlaylist) {
+                    openPlaylist(result.link)
                 } else {
                     presentDownloadPrompt(result.link)
                 }
@@ -247,8 +247,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             links.size == 1 -> {
                 val link = links.first()
                 clipboardMonitor.markHandled(link.canonicalUrl)
-                if (link.isPurePlaylist && link.playlistId != null) {
-                    openPlaylistById(link.playlistId)
+                if (link.isPurePlaylist) {
+                    openPlaylist(link)
                 } else {
                     presentDownloadPrompt(link)
                 }
@@ -262,21 +262,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             links.size >= 2 -> presentBatchPrompt(links)
             links.size == 1 -> {
                 val link = links.first()
-                if (link.isPurePlaylist && link.playlistId != null) {
-                    openPlaylistById(link.playlistId)
+                if (link.isPurePlaylist) {
+                    openPlaylist(link)
                 } else {
                     presentDownloadPrompt(link)
                 }
             }
             else -> {
                 _uiState.update {
-                    it.copy(clipboardNotice = "Укажите ссылку YouTube (ролик или плейлист), Instagram, TikTok, VK, X, Rutube, Pinterest, Reddit или Twitch")
+                    it.copy(clipboardNotice = "Укажите ссылку YouTube/VK (ролик или плейлист), Instagram, TikTok, X, Rutube, Pinterest, Reddit или Twitch")
                 }
             }
         }
     }
 
-    fun openPlaylistById(playlistId: String) {
+    fun openPlaylist(link: DetectedVideoLink) {
+        val targetPlaylistUrl = link.playlistUrl ?: link.canonicalUrl
+        val targetPlaylistId = link.playlistId ?: link.videoId
+        val targetLink = link.copy(
+            canonicalUrl = targetPlaylistUrl,
+            playlistId = targetPlaylistId,
+            playlistUrl = targetPlaylistUrl
+        )
         _uiState.update { state ->
             state.copy(
                 clipboardPromptLink = null,
@@ -285,7 +292,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 duplicateMatchTask = null,
                 batchQueueLinks = emptyList(),
                 batchDuplicateUrls = emptySet(),
-                activePlaylistId = playlistId,
+                activePlaylistLink = targetLink,
                 playlistInfo = null,
                 isLoadingPlaylist = true,
                 playlistError = null,
@@ -295,7 +302,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         viewModelScope.launch {
-            val result = repository.fetchYoutubePlaylist(playlistId)
+            val result = repository.fetchPlaylist(targetLink)
             result.onSuccess { info ->
                 val dupes = withContext(Dispatchers.IO) {
                     info.entries
@@ -310,7 +317,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .ifEmpty { info.entries.map { it.link.videoId }.toSet() }
 
                 _uiState.update { state ->
-                    if (state.activePlaylistId != playlistId) return@update state
+                    if (state.activePlaylistLink?.canonicalUrl != targetLink.canonicalUrl) return@update state
                     state.copy(
                         playlistInfo = info,
                         isLoadingPlaylist = false,
@@ -321,7 +328,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }.onFailure { err ->
                 _uiState.update { state ->
-                    if (state.activePlaylistId != playlistId) return@update state
+                    if (state.activePlaylistLink?.canonicalUrl != targetLink.canonicalUrl) return@update state
                     state.copy(
                         isLoadingPlaylist = false,
                         playlistError = err.localizedMessage ?: "Не удалось загрузить список видео плейлиста"
@@ -368,7 +375,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissPlaylistPrompt() {
         _uiState.update {
             it.copy(
-                activePlaylistId = null,
+                activePlaylistLink = null,
                 playlistInfo = null,
                 isLoadingPlaylist = false,
                 playlistError = null,
@@ -388,7 +395,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val quality = state.playlistSelectedQuality
         val customSubdir = if (state.playlistSubfolderEnabled) {
             if (state.organizeByPlatform) {
-                "YouTube/${info.title}"
+                "${info.platform.folderName}/${info.title}"
             } else {
                 info.title
             }
@@ -403,7 +410,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 title = entry.title,
                 author = entry.author,
                 description = "${entry.title}\nПлейлист: ${info.title}\nАвтор: ${entry.author}\nСсылка: ${entry.link.canonicalUrl}",
-                platform = VideoPlatform.YOUTUBE,
+                platform = info.platform,
                 quality = quality,
                 stageLabel = "В очереди (плейлист)...",
                 speedText = "Ожидание",

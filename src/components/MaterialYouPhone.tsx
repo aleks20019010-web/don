@@ -169,6 +169,7 @@ export interface InspectedVideo {
   videoId: string;
   canonicalUrl: string;
   playlistId?: string;
+  playlistUrl?: string;
   title: string;
   author: string;
   description: string;
@@ -188,6 +189,7 @@ export interface PlaylistEntryItem {
 }
 
 export interface InspectedPlaylist {
+  platform: PlatformId;
   playlistId: string;
   canonicalUrl: string;
   title: string;
@@ -583,7 +585,11 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     setBatchQueue(items);
   };
 
-  const openYoutubePlaylistSheet = async (playlistIdOrUrl: string) => {
+  const openPlaylistSheet = async (params: {
+    platform?: PlatformId;
+    playlistId?: string;
+    url?: string;
+  }) => {
     setSheetOpen(false);
     setBatchQueue([]);
     setPlaylistSheetOpen(true);
@@ -594,26 +600,25 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     setPlaylistQualityId(preferredQuality);
 
     try {
-      const payload = playlistIdOrUrl.includes('http')
-        ? { url: playlistIdOrUrl }
-        : { playlistId: playlistIdOrUrl };
       const response = await fetch('/api/inspect-playlist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(params),
       });
       const data = await response.json();
       if (!response.ok || !data.ok) {
-        setPlaylistError(data.error || 'Не удалось загрузить плейлист YouTube.');
+        setPlaylistError(data.error || 'Не удалось загрузить плейлист.');
         setPlaylistLoading(false);
         return;
       }
 
+      const resolvedPlatform: PlatformId = data.platform === 'vk' ? 'vk' : 'youtube';
       const entries = (data.entries || []) as PlaylistEntryItem[];
       const newIds = entries
-        .filter((e) => !tasks.some((t) => t.videoKey === `youtube:${e.videoId}`))
+        .filter((e) => !tasks.some((t) => t.videoKey === `${resolvedPlatform}:${e.videoId}`))
         .map((e) => e.videoId);
       setInspectedPlaylist({
+        platform: resolvedPlatform,
         playlistId: data.playlistId,
         canonicalUrl: data.canonicalUrl,
         title: data.title,
@@ -642,9 +647,18 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     if (/youtube\.com\/playlist\b/i.test(targetSingle) && /[?&]list=([a-zA-Z0-9_-]{4,80})/i.test(targetSingle)) {
       const listMatch = targetSingle.match(/[?&]list=([a-zA-Z0-9_-]{4,80})/i);
       if (listMatch?.[1]) {
-        void openYoutubePlaylistSheet(listMatch[1]);
+        void openPlaylistSheet({ platform: 'youtube', playlistId: listMatch[1], url: targetSingle });
         return;
       }
+    }
+
+    if (
+      (/(vk\.com|vk\.ru|vkvideo\.ru)\/(?:video\/)?playlist\//i.test(targetSingle) &&
+        !/(?:video|clip)-?\d+_\d+/i.test(targetSingle)) ||
+      (/[?&]section=album_\d+/i.test(targetSingle) && !/(?:video|clip)-?\d+_\d+/i.test(targetSingle))
+    ) {
+      void openPlaylistSheet({ platform: 'vk', url: targetSingle });
+      return;
     }
 
     setSheetOpen(true);
@@ -672,7 +686,11 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
       if (data.isPlaylist && data.playlistId) {
         setSheetOpen(false);
         setSheetLoading(false);
-        void openYoutubePlaylistSheet(data.playlistId);
+        void openPlaylistSheet({
+          platform: data.platform as PlatformId,
+          playlistId: data.playlistId,
+          url: data.playlistUrl || data.canonicalUrl,
+        });
         return;
       }
 
@@ -686,6 +704,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         videoId: data.videoId,
         canonicalUrl: data.canonicalUrl,
         playlistId: typeof data.playlistId === 'string' && data.playlistId ? data.playlistId : undefined,
+        playlistUrl: typeof data.playlistUrl === 'string' && data.playlistUrl ? data.playlistUrl : undefined,
         title: data.title,
         author: data.author,
         description:
@@ -842,29 +861,29 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         : 'Только аудио';
 
     const cleanFolderTitle = inspectedPlaylist.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 28);
-    const platformPart = organizeByPlatform ? '/YouTube' : '';
+    const platformPart = organizeByPlatform ? `/${PLATFORM_FOLDERS[inspectedPlaylist.platform]}` : '';
     const playlistPart = playlistSubfolderEnabled ? `/${cleanFolderTitle}` : '';
     const rootFolder = `${isAudio ? 'Music' : 'Movies'}/ClipVault${platformPart}${playlistPart}`;
 
     const createdTasks: DownloadTask[] = targets.map((entry, idx) => ({
       id: `pl-${Date.now()}-${idx}`,
-      videoKey: `youtube:${entry.videoId}`,
+      videoKey: `${inspectedPlaylist.platform}:${entry.videoId}`,
       title: entry.title,
       author: entry.author,
       description: `${entry.title}\nПлейлист: ${inspectedPlaylist.title}\nАвтор: ${entry.author}\nСсылка: ${entry.canonicalUrl}`,
-      platform: 'youtube',
+      platform: inspectedPlaylist.platform,
       qualityLabel: qLabel,
       sizeLabel: isAudio ? '6.4 MB' : playlistQualityId === '2160p' ? '248.0 MB' : '74.2 MB',
       totalMb: isAudio ? 6.4 : 74.2,
       duration: entry.duration,
       durationSeconds: parseDurationToSeconds(entry.duration),
       progress: idx < 2 ? 14 : 4,
-      speedLabel: idx < 2 ? '18.5 МБ/с' : 'В очереди',
-      etaLabel: idx < 2 ? '~4с' : 'Ожидание',
-      stageLabel: idx < 2 ? 'Загрузка видеопотока...' : 'В очереди (плейлист)...',
+      speedLabel: idx < 2 ? '24.6 МБ/с' : 'В очереди',
+      etaLabel: idx < 2 ? '~3с' : 'Ожидание',
+      stageLabel: idx < 2 ? 'Aria2c · 16 потоков...' : 'В очереди (плейлист)...',
       completed: false,
       isAudio,
-      thumbnailUrl: DEFAULT_THUMBNAILS.youtube,
+      thumbnailUrl: entry.thumbnailUrl || DEFAULT_THUMBNAILS[inspectedPlaylist.platform],
       savedAt: 'Только что',
       albumPath: `${rootFolder}/${entry.videoId}.${isAudio ? 'm4a' : 'mp4'}`,
     }));
@@ -1351,7 +1370,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                         void inspectAndPrompt(urlInput);
                       }
                     }}
-                    placeholder="Вставьте ссылку, плейлист YouTube или список..."
+                    placeholder="Вставьте ссылку, плейлист YouTube/VK или список..."
                     className="w-full rounded-[16px] px-3.5 py-2 text-xs leading-relaxed outline-none resize-none transition-colors placeholder:text-[#7E90B5]"
                     style={{
                       backgroundColor: 'rgba(6, 11, 24, 0.75)',
@@ -2854,7 +2873,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-sm font-medium">Движок загрузки (yt-dlp)</p>
+                    <p className="text-sm font-medium">Движок (yt-dlp + Aria2c x16)</p>
                     <p className="text-[11px] font-mono mt-0.5" style={{ color: palette.secondary }}>
                       Версия: {ytdlVersion}
                     </p>
@@ -3133,31 +3152,34 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
           );
         })()}
 
-        {/* YouTube Playlist ModalBottomSheet */}
-        {playlistSheetOpen && (
+        {/* Playlist ModalBottomSheet (YouTube & VK Видео) */}
+        {playlistSheetOpen && (() => {
+          const plPlatform = inspectedPlaylist?.platform || 'youtube';
+          const plAccent = plPlatform === 'vk' ? '#4C8DFF' : '#FF2E63';
+          return (
           <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#03060E]/75 backdrop-blur-[4px]">
             <div
               className="rounded-t-[28px] px-4 pt-2.5 pb-5 space-y-2.5 shadow-2xl max-h-[92%] overflow-y-auto studio-scroll backdrop-blur-2xl"
               style={{
                 background:
                   'linear-gradient(180deg, rgba(16, 27, 54, 0.96) 0%, rgba(8, 13, 28, 0.99) 100%)',
-                borderTop: '1px solid #FF2E63',
+                borderTop: `1px solid ${plAccent}`,
               }}
             >
               <div
                 className="w-10 h-1 rounded-full mx-auto"
                 style={{
-                  background: `linear-gradient(90deg, #FF2E63, ${palette.primary}, ${palette.secondary})`,
+                  background: `linear-gradient(90deg, ${plAccent}, ${palette.primary}, ${palette.secondary})`,
                 }}
               />
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <h3 className="font-display text-sm font-semibold truncate">
-                    {inspectedPlaylist?.title || 'Плейлист YouTube'}
+                    {inspectedPlaylist?.title || 'Плейлист'}
                   </h3>
                   <p className="text-[11px] truncate" style={{ color: palette.onSurfaceVariant }}>
                     {playlistLoading
-                      ? 'Загружаем список видео из YouTube...'
+                      ? 'Загружаем список видео плейлиста...'
                       : inspectedPlaylist
                       ? `${inspectedPlaylist.author} · ${inspectedPlaylist.entries.length} видео`
                       : 'Проверка плейлиста'}
@@ -3202,7 +3224,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
               {inspectedPlaylist && !playlistLoading && (() => {
                 const entries = inspectedPlaylist.entries;
                 const duplicateIds = entries
-                  .filter((e) => tasks.some((t) => t.videoKey === `youtube:${e.videoId}`))
+                  .filter((e) => tasks.some((t) => t.videoKey === `${inspectedPlaylist.platform}:${e.videoId}`))
                   .map((e) => e.videoId);
                 return (
                   <>
@@ -3387,7 +3409,8 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
               })()}
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Frosted Glass Clipboard ModalBottomSheet */}
         {sheetOpen && (
@@ -3550,19 +3573,31 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                     </button>
                   </div>
 
-                  {inspectedVideo.platform === 'youtube' && inspectedVideo.playlistId && (
+                  {inspectedVideo.playlistId && (
                     <button
                       type="button"
-                      onClick={() => void openYoutubePlaylistSheet(inspectedVideo.playlistId!)}
+                      onClick={() =>
+                        void openPlaylistSheet({
+                          platform: inspectedVideo.platform,
+                          playlistId: inspectedVideo.playlistId,
+                          url: inspectedVideo.playlistUrl,
+                        })
+                      }
                       className="w-full min-h-[40px] rounded-[12px] text-xs font-semibold flex items-center justify-center gap-1.5"
                       style={{
-                        backgroundColor: 'rgba(255, 46, 99, 0.14)',
-                        color: '#FF8FA3',
-                        border: '1px solid rgba(255, 46, 99, 0.55)',
+                        backgroundColor:
+                          inspectedVideo.platform === 'vk'
+                            ? 'rgba(76, 141, 255, 0.16)'
+                            : 'rgba(255, 46, 99, 0.14)',
+                        color: inspectedVideo.platform === 'vk' ? '#93C5FD' : '#FF8FA3',
+                        border:
+                          inspectedVideo.platform === 'vk'
+                            ? '1px solid rgba(76, 141, 255, 0.55)'
+                            : '1px solid rgba(255, 46, 99, 0.55)',
                       }}
                     >
                       <Layers className="w-3.5 h-3.5" />
-                      <span>Открыть весь плейлист YouTube</span>
+                      <span>Открыть весь плейлист {PLATFORM_LABELS[inspectedVideo.platform]}</span>
                     </button>
                   )}
 

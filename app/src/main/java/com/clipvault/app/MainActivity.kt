@@ -52,8 +52,8 @@ import com.clipvault.app.ui.screens.GalleryScreen
 import com.clipvault.app.ui.screens.HomeScreen
 import com.clipvault.app.ui.screens.InAppVideoPlayerSheet
 import com.clipvault.app.ui.screens.MediaToolsBottomSheet
+import com.clipvault.app.ui.screens.PlaylistBottomSheet
 import com.clipvault.app.ui.screens.SettingsScreen
-import com.clipvault.app.ui.screens.YoutubePlaylistBottomSheet
 import com.clipvault.app.ui.theme.ClipVaultTheme
 import com.clipvault.app.ui.theme.NeonGlassBackdrop
 import com.clipvault.app.ui.theme.NeonTokens
@@ -272,8 +272,9 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        state.activePlaylistId?.let { playlistId ->
-                            YoutubePlaylistBottomSheet(
+                        state.activePlaylistLink?.let { playlistLink ->
+                            PlaylistBottomSheet(
+                                playlistLink = playlistLink,
                                 playlistInfo = state.playlistInfo,
                                 isLoading = state.isLoadingPlaylist,
                                 error = state.playlistError,
@@ -286,7 +287,7 @@ class MainActivity : ComponentActivity() {
                                 onClearSelection = viewModel::clearPlaylistSelection,
                                 onSelectQuality = viewModel::selectPlaylistQuality,
                                 onToggleSubfolder = viewModel::setPlaylistSubfolderEnabled,
-                                onRetry = { viewModel.openPlaylistById(playlistId) },
+                                onRetry = { viewModel.openPlaylist(playlistLink) },
                                 onStartDownload = viewModel::startPlaylistDownloads,
                                 onDismiss = viewModel::dismissPlaylistPrompt
                             )
@@ -304,7 +305,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenExisting = viewModel::openDuplicateInPlayer,
                                 onSaveCover = viewModel::saveCoverFromPrompt,
                                 onSaveSubtitles = viewModel::saveSubtitlesFromPrompt,
-                                onInspectPlaylist = viewModel::openPlaylistById,
+                                onInspectPlaylist = viewModel::openPlaylist,
                                 onConfirmDownload = viewModel::startDownloadFromPrompt,
                                 onDismiss = viewModel::dismissClipboardPrompt
                             )

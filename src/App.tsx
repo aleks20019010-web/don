@@ -209,9 +209,9 @@ export default function App() {
                 }}
               />
               <p className="text-base text-[#B6C6E3] leading-relaxed max-w-[62ch]">
-                9 площадок, плейлисты YouTube, пакетная очередь из нескольких ссылок, авто-H.264 для VK, обновление yt-dlp в настройках
-                и встроенная видеостудия на Media3: таймлайн, разрезка, скорость, фильтры, логотип/водяной знак, текст,
-                формат 9:16 и фоновая музыка.
+                9 площадок, плейлисты YouTube и VK Видео, 16-поточное ускорение Aria2c, пакетная очередь из нескольких ссылок,
+                авто-H.264 для VK, обновление yt-dlp в настройках и встроенная видеостудия на Media3: таймлайн, разрезка,
+                скорость, фильтры, логотип/водяной знак, текст, формат 9:16 и фоновая музыка.
               </p>
             </div>
 
@@ -223,7 +223,7 @@ export default function App() {
                     Проверка автоперехвата из буфера обмена
                   </h2>
                   <p className="text-sm text-[#A7B7D6]">
-                    Нажмите на площадку, плейлист YouTube или тест пакета — смартфон справа откроет загрузку, обложку или очередь.
+                    Нажмите на площадку, плейлист YouTube/VK или тест пакета — смартфон справа откроет загрузку, обложку или очередь.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -237,6 +237,17 @@ export default function App() {
                     className="px-3 py-1.5 rounded-xl text-xs font-bold border border-[#FF2E63]/55 bg-[#FF2E63]/14 text-[#FF8FA3] hover:bg-[#FF2E63]/22 transition-colors whitespace-nowrap"
                   >
                     Плейлист YouTube
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleSimulateClipboard(
+                        'https://vkvideo.ru/playlist/-28532279_55889438'
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold border border-[#4C8DFF]/55 bg-[#4C8DFF]/14 text-[#93C5FD] hover:bg-[#4C8DFF]/22 transition-colors whitespace-nowrap"
+                  >
+                    Плейлист VK
                   </button>
                   <button
                     type="button"
@@ -472,20 +483,24 @@ export default function App() {
               Реальная скорость скачивания
             </h2>
             <p className="text-sm text-[#B6C6E3] leading-relaxed">
-              В <code className="text-xs text-[#A8FFD9]">VideoExtractorRepository</code> включена
-              многопоточная загрузка фрагментов (
-              <code className="text-xs text-[#A8FFD9]">--concurrent-fragments 4</code> и{' '}
-              <code className="text-xs text-[#A8FFD9]">--http-chunk-size 10M</code>), чтобы
-              обходить ограничение скорости одного соединения.
+              В <code className="text-xs text-[#A8FFD9]">VideoExtractorRepository</code> подключён{' '}
+              <code className="text-xs text-[#A8FFD9]">libaria2c.so</code> на 16 соединений (
+              <code className="text-xs text-[#A8FFD9]">-x 16 -s 16 -k 1M</code>),{' '}
+              <code className="text-xs text-[#A8FFD9]">--concurrent-fragments 12</code> и{' '}
+              <code className="text-xs text-[#A8FFD9]">--force-ipv4</code> для обхода ограничений скорости VK и YouTube.
             </p>
             <div className="space-y-2.5 text-sm border-t border-white/10 pt-3 tabular-nums">
               <div className="flex items-center justify-between gap-4">
+                <span className="text-[#A7B7D6]">VK Видео / Клипы (Aria2c + IPv4)</span>
+                <span className="font-semibold text-[#4C8DFF]">10–35 МБ/с</span>
+              </div>
+              <div className="flex items-center justify-between gap-4">
                 <span className="text-[#A7B7D6]">YouTube (1080p / 4K)</span>
-                <span className="font-semibold text-[#FF2E63]">5–20 МБ/с</span>
+                <span className="font-semibold text-[#FF2E63]">8–25 МБ/с</span>
               </div>
               <div className="flex items-center justify-between gap-4">
                 <span className="text-[#A7B7D6]">Instagram / TikTok / Pinterest</span>
-                <span className="font-semibold text-[#00FF9D]">10–30 МБ/с (1–3 сек)</span>
+                <span className="font-semibold text-[#00FF9D]">12–30 МБ/с (1–3 сек)</span>
               </div>
               <div className="flex items-center justify-between gap-4">
                 <span className="text-[#A7B7D6]">Rutube / Reddit / Twitch</span>

@@ -1644,7 +1644,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Движок загрузки (yt-dlp)",
+                                text = "Движок (yt-dlp + Aria2c x16)",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = NeonTokens.TextPrimary
                             )

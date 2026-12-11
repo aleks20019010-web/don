@@ -55,8 +55,8 @@ import coil.request.ImageRequest
 import com.clipvault.app.data.DetectedVideoLink
 import com.clipvault.app.data.VideoMetadata
 import com.clipvault.app.data.VideoPlatform
+import com.clipvault.app.data.VideoPlaylistInfo
 import com.clipvault.app.data.VideoQuality
-import com.clipvault.app.data.YoutubePlaylistInfo
 import com.clipvault.app.ui.DownloadTaskUi
 import com.clipvault.app.ui.MainUiState
 import com.clipvault.app.ui.theme.LocalNeonPalette
@@ -139,7 +139,7 @@ fun HomeScreen(
                         shape = RoundedCornerShape(16.dp),
                         placeholder = {
                             Text(
-                                "Вставьте ссылку, плейлист YouTube или список URL...",
+                                "Вставьте ссылку, плейлист YouTube/VK или список URL...",
                                 color = NeonTokens.TextSecondary.copy(alpha = 0.72f)
                             )
                         },
@@ -711,7 +711,7 @@ fun ClipboardPromptSheet(
     onOpenExisting: (DownloadTaskUi) -> Unit,
     onSaveCover: () -> Unit = {},
     onSaveSubtitles: () -> Unit = {},
-    onInspectPlaylist: ((String) -> Unit)? = null,
+    onInspectPlaylist: ((DetectedVideoLink) -> Unit)? = null,
     onConfirmDownload: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -901,25 +901,27 @@ fun ClipboardPromptSheet(
                 }
             }
 
-            if (link.platform == VideoPlatform.YOUTUBE &&
-                link.playlistId != null &&
+            if (link.playlistId != null &&
+                link.playlistUrl != null &&
                 onInspectPlaylist != null
             ) {
+                val plAccent = if (link.platform == VideoPlatform.VK) Color(0xFF4C8DFF) else NeonTokens.Red
+                val plText = if (link.platform == VideoPlatform.VK) Color(0xFF93C5FD) else Color(0xFFFF8FA3)
                 OutlinedButton(
-                    onClick = { onInspectPlaylist(link.playlistId) },
+                    onClick = { onInspectPlaylist(link) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(42.dp),
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.65f)),
+                    border = BorderStroke(1.dp, plAccent.copy(alpha = 0.65f)),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = NeonTokens.Red.copy(alpha = 0.14f),
-                        contentColor = Color(0xFFFF8FA3)
+                        containerColor = plAccent.copy(alpha = 0.14f),
+                        contentColor = plText
                     )
                 ) {
                     Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Открыть весь плейлист YouTube", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Открыть весь плейлист ${link.platform.displayName}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -1326,8 +1328,9 @@ fun BatchQueueBottomSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun YoutubePlaylistBottomSheet(
-    playlistInfo: YoutubePlaylistInfo?,
+fun PlaylistBottomSheet(
+    playlistLink: DetectedVideoLink?,
+    playlistInfo: VideoPlaylistInfo?,
     isLoading: Boolean,
     error: String?,
     selectedIds: Set<String>,
@@ -1346,6 +1349,8 @@ fun YoutubePlaylistBottomSheet(
     val neon = LocalNeonPalette.current
     val entries = playlistInfo?.entries.orEmpty()
     val selectedCount = entries.count { it.link.videoId in selectedIds }
+    val platform = playlistInfo?.platform ?: playlistLink?.platform ?: VideoPlatform.YOUTUBE
+    val playlistAccent = if (platform == VideoPlatform.VK) Color(0xFF4C8DFF) else NeonTokens.Red
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1360,7 +1365,7 @@ fun YoutubePlaylistBottomSheet(
                     .clip(RoundedCornerShape(999.dp))
                     .background(
                         Brush.horizontalGradient(
-                            listOf(NeonTokens.Red, neon.primaryAccent, neon.secondaryAccent)
+                            listOf(playlistAccent, neon.primaryAccent, neon.secondaryAccent)
                         )
                     )
             )
@@ -1386,12 +1391,12 @@ fun YoutubePlaylistBottomSheet(
                     Icon(
                         imageVector = Icons.Rounded.PlaylistPlay,
                         contentDescription = null,
-                        tint = NeonTokens.Red,
+                        tint = playlistAccent,
                         modifier = Modifier.size(24.dp)
                     )
                     Column {
                         Text(
-                            text = playlistInfo?.title ?: "Плейлист YouTube",
+                            text = playlistInfo?.title ?: "Плейлист ${platform.displayName}",
                             style = MaterialTheme.typography.titleLarge,
                             color = NeonTokens.TextPrimary,
                             maxLines = 1,
@@ -1399,7 +1404,7 @@ fun YoutubePlaylistBottomSheet(
                         )
                         Text(
                             text = when {
-                                isLoading -> "Загружаем список видео из YouTube..."
+                                isLoading -> "Загружаем список видео из ${platform.displayName}..."
                                 playlistInfo != null -> "${playlistInfo.author} · ${entries.size} видео (по 2 потока)"
                                 else -> "Проверка плейлиста"
                             },

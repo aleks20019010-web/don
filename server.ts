@@ -21,6 +21,7 @@ interface ParsedVideoUrl {
   videoId: string;
   canonicalUrl: string;
   playlistId?: string;
+  playlistUrl?: string;
   isPurePlaylist?: boolean;
 }
 
@@ -98,6 +99,7 @@ function parseAndValidateVideoUrl(rawUrl: string): ParsedVideoUrl | null {
       videoId: id,
       canonicalUrl: `https://www.youtube.com/watch?v=${id}`,
       playlistId,
+      playlistUrl: playlistId ? `https://www.youtube.com/playlist?list=${playlistId}` : undefined,
     };
   }
 
@@ -107,11 +109,13 @@ function parseAndValidateVideoUrl(rawUrl: string): ParsedVideoUrl | null {
     const validList = /^[a-zA-Z0-9_-]{4,80}$/.test(rawList) ? rawList : undefined;
 
     if (segments[0] === 'playlist' && validList) {
+      const plUrl = `https://www.youtube.com/playlist?list=${validList}`;
       return {
         platform: 'youtube',
         videoId: validList,
-        canonicalUrl: `https://www.youtube.com/playlist?list=${validList}`,
+        canonicalUrl: plUrl,
         playlistId: validList,
+        playlistUrl: plUrl,
         isPurePlaylist: true,
       };
     }
@@ -127,6 +131,7 @@ function parseAndValidateVideoUrl(rawUrl: string): ParsedVideoUrl | null {
         videoId: vParam,
         canonicalUrl: `https://www.youtube.com/watch?v=${vParam}`,
         playlistId: secondaryList,
+        playlistUrl: secondaryList ? `https://www.youtube.com/playlist?list=${secondaryList}` : undefined,
       };
     }
     if (
@@ -143,14 +148,17 @@ function parseAndValidateVideoUrl(rawUrl: string): ParsedVideoUrl | null {
         videoId: segments[1],
         canonicalUrl: `https://www.youtube.com/watch?v=${segments[1]}`,
         playlistId: secondaryList,
+        playlistUrl: secondaryList ? `https://www.youtube.com/playlist?list=${secondaryList}` : undefined,
       };
     }
     if (validList) {
+      const plUrl = `https://www.youtube.com/playlist?list=${validList}`;
       return {
         platform: 'youtube',
         videoId: validList,
-        canonicalUrl: `https://www.youtube.com/playlist?list=${validList}`,
+        canonicalUrl: plUrl,
         playlistId: validList,
+        playlistUrl: plUrl,
         isPurePlaylist: true,
       };
     }
@@ -207,16 +215,83 @@ function parseAndValidateVideoUrl(rawUrl: string): ParsedVideoUrl | null {
   }
 
   if (host.endsWith('vk.com') || host.endsWith('vk.ru') || host.endsWith('vkvideo.ru')) {
+    const domain = host.endsWith('vkvideo.ru') ? 'vkvideo.ru' : 'vk.com';
+    const segments = parsed.pathname.split('/').filter(Boolean);
     const zParam = parsed.searchParams.get('z') || '';
+    const sectionParam = parsed.searchParams.get('section') || '';
+
+    const plIdx = segments.indexOf('playlist');
+    const pathPlaylistId =
+      plIdx >= 0 && plIdx + 1 < segments.length && /^-?\d+(?:_-?\d+)?$/.test(segments[plIdx + 1])
+        ? segments[plIdx + 1]
+        : undefined;
+    const zPlaylistId = zParam.match(/(?:pl|album)_?(-?\d+_-?\d+)/i)?.[1];
+    const videosSeg = segments.find((s) => /^videos(-?\d+)$/i.test(s));
+    const ownerFromVideos = videosSeg?.match(/^videos(-?\d+)$/i)?.[1];
+    const albumFromSection = sectionParam.match(/album_(\d+)/i)?.[1];
+    const albumPlaylistId =
+      ownerFromVideos && albumFromSection ? `${ownerFromVideos}_${albumFromSection}` : undefined;
+
+    const resolvedPlaylistId = pathPlaylistId || zPlaylistId || albumPlaylistId;
+    const resolvedPlaylistUrl =
+      pathPlaylistId || zPlaylistId
+        ? `https://${domain}/playlist/${pathPlaylistId || zPlaylistId}`
+        : albumPlaylistId
+        ? `https://${domain}/videos${ownerFromVideos}?section=album_${albumFromSection}`
+        : undefined;
+
     const match = `${zParam} ${parsed.pathname}`.match(/(video|clip)(-?\d+_\d+)/i);
     if (match) {
       const kind = match[1].toLowerCase();
       const numId = match[2];
-      const domain = host.endsWith('vkvideo.ru') ? 'vkvideo.ru' : 'vk.com';
       return {
         platform: 'vk',
         videoId: `${kind}${numId}`,
         canonicalUrl: `https://${domain}/${kind}${numId}`,
+        playlistId: resolvedPlaylistId,
+        playlistUrl: resolvedPlaylistUrl,
+      };
+    }
+
+    if (resolvedPlaylistId && resolvedPlaylistUrl) {
+      return {
+        platform: 'vk',
+        videoId: `pl_${resolvedPlaylistId}`,
+        canonicalUrl: resolvedPlaylistUrl,
+        playlistId: resolvedPlaylistId,
+        playlistUrl: resolvedPlaylistUrl,
+        isPurePlaylist: true,
+      };
+    }
+
+    const handle =
+      segments.length >= 2 && segments[0] === 'video' && segments[1].startsWith('@')
+        ? segments[1]
+        : host.endsWith('vkvideo.ru') && segments[0]?.startsWith('@')
+        ? segments[0]
+        : undefined;
+    if (handle) {
+      const channelUrl = `https://${domain}/video/${handle}/all`;
+      const plKey = `pl_${handle.slice(1)}`;
+      return {
+        platform: 'vk',
+        videoId: plKey,
+        canonicalUrl: channelUrl,
+        playlistId: plKey,
+        playlistUrl: channelUrl,
+        isPurePlaylist: true,
+      };
+    }
+    if (ownerFromVideos) {
+      const channelUrl = `https://${domain}/videos${ownerFromVideos}`;
+      const plKey = `pl_${ownerFromVideos}`;
+      return {
+        platform: 'vk',
+        videoId: plKey,
+        canonicalUrl: channelUrl,
+        playlistId: plKey,
+        playlistUrl: channelUrl,
+        isPurePlaylist: true,
       };
     }
     return null;
@@ -371,6 +446,7 @@ async function startServer() {
           platform: 'youtube',
           isPlaylist: true,
           playlistId: parsed.playlistId,
+          playlistUrl: parsed.playlistUrl ?? parsed.canonicalUrl,
           videoId: parsed.playlistId,
           canonicalUrl: parsed.canonicalUrl,
           qualities,
@@ -400,6 +476,7 @@ async function startServer() {
             platform: 'youtube',
             isPlaylist: false,
             playlistId: parsed.playlistId ?? null,
+            playlistUrl: parsed.playlistUrl ?? null,
             videoId: parsed.videoId,
             canonicalUrl: parsed.canonicalUrl,
             title,
@@ -419,6 +496,7 @@ async function startServer() {
         platform: 'youtube',
         isPlaylist: false,
         playlistId: parsed.playlistId ?? null,
+        playlistUrl: parsed.playlistUrl ?? null,
         videoId: parsed.videoId,
         canonicalUrl: parsed.canonicalUrl,
         title: `YouTube · ${parsed.videoId}`,
@@ -620,9 +698,28 @@ async function startServer() {
     }
 
     if (parsed.platform === 'vk') {
+      if (parsed.isPurePlaylist && parsed.playlistId) {
+        const plData = await fetchVkPlaylistMeta(parsed.playlistId, parsed.playlistUrl || parsed.canonicalUrl);
+        res.json({
+          ok: true,
+          platform: 'vk',
+          isPlaylist: true,
+          playlistId: parsed.playlistId,
+          playlistUrl: parsed.playlistUrl ?? parsed.canonicalUrl,
+          videoId: parsed.videoId,
+          canonicalUrl: parsed.canonicalUrl,
+          qualities,
+          ...plData,
+        });
+        return;
+      }
+
       res.json({
         ok: true,
         platform: 'vk',
+        isPlaylist: false,
+        playlistId: parsed.playlistId ?? null,
+        playlistUrl: parsed.playlistUrl ?? null,
         videoId: parsed.videoId,
         canonicalUrl: parsed.canonicalUrl,
         title: `VK Видео · ${parsed.videoId}`,
@@ -668,23 +765,49 @@ async function startServer() {
   app.post('/api/inspect-playlist', async (req, res) => {
     const rawId = typeof req.body?.playlistId === 'string' ? req.body.playlistId.trim() : '';
     const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
-    let playlistId = /^[a-zA-Z0-9_-]{4,80}$/.test(rawId) ? rawId : '';
-    if (!playlistId && rawUrl) {
+    const rawPlatform = typeof req.body?.platform === 'string' ? req.body.platform.trim() : '';
+
+    let targetPlatform: 'youtube' | 'vk' = rawPlatform === 'vk' ? 'vk' : 'youtube';
+    let playlistId = /^[a-zA-Z0-9_-]{2,80}$/.test(rawId) ? rawId : '';
+    let canonicalUrl = '';
+
+    if (rawUrl) {
       const parsed = parseAndValidateVideoUrl(rawUrl);
-      if (parsed?.platform === 'youtube' && parsed.playlistId) {
-        playlistId = parsed.playlistId;
+      if (parsed && (parsed.platform === 'youtube' || parsed.platform === 'vk')) {
+        targetPlatform = parsed.platform;
+        if (parsed.playlistId) {
+          playlistId = parsed.playlistId;
+        }
+        canonicalUrl = parsed.playlistUrl || parsed.canonicalUrl;
       }
     }
+
     if (!playlistId) {
-      res.status(400).json({ ok: false, error: 'Укажите корректную ссылку на плейлист YouTube.' });
+      res.status(400).json({ ok: false, error: 'Укажите корректную ссылку на плейлист YouTube или VK Видео.' });
       return;
     }
 
+    if (targetPlatform === 'vk') {
+      const targetUrl = canonicalUrl || `https://vkvideo.ru/playlist/${playlistId.replace(/^pl_/, '')}`;
+      const data = await fetchVkPlaylistMeta(playlistId, targetUrl);
+      res.json({
+        ok: true,
+        platform: 'vk',
+        playlistId,
+        canonicalUrl: targetUrl,
+        qualities: buildQualityOptions('vk'),
+        ...data,
+      });
+      return;
+    }
+
+    const ytUrl = `https://www.youtube.com/playlist?list=${playlistId}`;
     const data = await fetchYoutubePlaylistMeta(playlistId);
     res.json({
       ok: true,
+      platform: 'youtube',
       playlistId,
-      canonicalUrl: `https://www.youtube.com/playlist?list=${playlistId}`,
+      canonicalUrl: ytUrl,
       qualities: buildQualityOptions('youtube'),
       ...data,
     });
@@ -855,6 +978,105 @@ async function fetchYoutubePlaylistMeta(playlistId: string): Promise<{
         author: 'Deep Synth Studio',
         duration: '12:10',
         thumbnailUrl: 'https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg',
+      },
+    ],
+  };
+}
+
+async function fetchVkPlaylistMeta(
+  playlistId: string,
+  playlistUrl: string
+): Promise<{
+  title: string;
+  author: string;
+  liveMetadata: boolean;
+  entries: PlaylistEntryResponse[];
+}> {
+  const domain = playlistUrl.includes('vkvideo.ru') ? 'vkvideo.ru' : 'vk.com';
+  try {
+    const response = await fetch(playlistUrl, {
+      signal: AbortSignal.timeout(4500),
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept-Language': 'ru-RU,ru;q=0.9',
+      },
+    });
+    if (response.ok) {
+      const html = await response.text();
+      const titleMatch = html.match(/<title>([^<]+)<\/title>/i)?.[1]?.trim();
+      const matches = Array.from(html.matchAll(/href="\/((?:video|clip)-?\d+_\d+)"/gi));
+      const seen = new Set<string>();
+      const entries: PlaylistEntryResponse[] = [];
+      for (const m of matches) {
+        const videoId = m[1];
+        if (seen.has(videoId)) continue;
+        seen.add(videoId);
+        entries.push({
+          index: entries.length + 1,
+          videoId,
+          canonicalUrl: `https://${domain}/${videoId}`,
+          title: `VK Видео · ${videoId.replace(/^video/, '')}`,
+          author: 'VK Видео',
+          duration: '05:14',
+          thumbnailUrl: '/src/assets/images/thumb_rutube_studio_1796828264623.jpg',
+        });
+        if (entries.length >= 25) break;
+      }
+      if (entries.length > 0) {
+        return {
+          title: titleMatch ? titleMatch.replace(/\s*\|\s*ВКонтакте.*$/i, '').trim() : `Плейлист VK Видео`,
+          author: 'VK Видео',
+          liveMetadata: true,
+          entries,
+        };
+      }
+    }
+  } catch {
+    // Fallback entries below
+  }
+
+  const owner = playlistId.replace(/^pl_/, '').split('_')[0] || '-28532279';
+  return {
+    title: `Плейлист VK Видео (${playlistId.replace(/^pl_/, '').slice(0, 14)})`,
+    author: 'VK Сообщество',
+    liveMetadata: false,
+    entries: [
+      {
+        index: 1,
+        videoId: `video${owner}_456241864`,
+        canonicalUrl: `https://${domain}/video${owner}_456241864`,
+        title: 'Управляем Quick Charge адаптером с Arduino — полный гайд',
+        author: 'DIY Электроника',
+        duration: '14:22',
+        thumbnailUrl: '/src/assets/images/thumb_rutube_studio_1796828264623.jpg',
+      },
+      {
+        index: 2,
+        videoId: `video${owner}_456241865`,
+        canonicalUrl: `https://${domain}/video${owner}_456241865`,
+        title: 'Как собрать компактный лабораторный БП на USB-C PD 100W',
+        author: 'DIY Электроника',
+        duration: '11:08',
+        thumbnailUrl: '/src/assets/images/thumb_youtube_fjord_1796828264319.jpg',
+      },
+      {
+        index: 3,
+        videoId: `video${owner}_456241866`,
+        canonicalUrl: `https://${domain}/video${owner}_456241866`,
+        title: 'Тест осциллографов и паяльных станций для дома (1080p)',
+        author: 'DIY Электроника',
+        duration: '18:45',
+        thumbnailUrl: '/src/assets/images/thumb_instagram_tokyo_1796828265445.jpg',
+      },
+      {
+        index: 4,
+        videoId: `video${owner}_456241867`,
+        canonicalUrl: `https://${domain}/video${owner}_456241867`,
+        title: 'Разбор протоколов QC 3.0 и PD 3.1 на практике',
+        author: 'DIY Электроника',
+        duration: '09:30',
+        thumbnailUrl: '/src/assets/images/thumb_rutube_studio_1796828264623.jpg',
       },
     ],
   };

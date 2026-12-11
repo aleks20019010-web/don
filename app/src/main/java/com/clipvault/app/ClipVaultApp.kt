@@ -3,6 +3,7 @@ package com.clipvault.app
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,10 @@ class ClipVaultApp : Application() {
         private var initialized = false
 
         @Volatile
+        var isAria2cReady = false
+            private set
+
+        @Volatile
         private var updateAttempted = false
 
         suspend fun ensureInitialized(context: Context, tryUpdate: Boolean = false) {
@@ -41,6 +46,10 @@ class ClipVaultApp : Application() {
                     if (!initialized) {
                         YoutubeDL.getInstance().init(appCtx)
                         FFmpeg.getInstance().init(appCtx)
+                        isAria2cReady = runCatching {
+                            Aria2c.getInstance().init(appCtx)
+                            true
+                        }.getOrDefault(false)
                         initialized = true
                     }
                 }
