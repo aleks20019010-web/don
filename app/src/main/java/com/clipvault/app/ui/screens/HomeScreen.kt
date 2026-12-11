@@ -1405,7 +1405,11 @@ fun PlaylistBottomSheet(
                         Text(
                             text = when {
                                 isLoading -> "Загружаем список видео из ${platform.displayName}..."
-                                playlistInfo != null -> "${playlistInfo.author} · ${entries.size} видео (по 2 потока)"
+                                playlistInfo != null -> {
+                                    val enriching = entries.any { it.needsMetadata }
+                                    val base = "${playlistInfo.author} · ${entries.size} видео"
+                                    if (enriching) "$base (подгружаем названия...)" else "$base (по 2 потока)"
+                                }
                                 else -> "Проверка плейлиста"
                             },
                             style = MaterialTheme.typography.bodySmall,

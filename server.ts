@@ -1004,19 +1004,27 @@ async function fetchVkPlaylistMeta(
     });
     if (response.ok) {
       const html = await response.text();
-      const titleMatch = html.match(/<title>([^<]+)<\/title>/i)?.[1]?.trim();
-      const matches = Array.from(html.matchAll(/href="\/((?:video|clip)-?\d+_\d+)"/gi));
+      const ogTitle = html.match(/property=["']og:title["'][^>]*content=["']([^"']+)["']/i)?.[1]?.trim();
+      const titleMatch = ogTitle || html.match(/<title>([^<]+)<\/title>/i)?.[1]?.trim();
+      const linkRegex = /<a[^>]+href="\/((?:video|clip)-?\d+_\d+)"([^>]*)>([\s\S]*?)<\/a>/gi;
       const seen = new Set<string>();
       const entries: PlaylistEntryResponse[] = [];
-      for (const m of matches) {
+      let m: RegExpExecArray | null;
+      while ((m = linkRegex.exec(html)) !== null) {
         const videoId = m[1];
         if (seen.has(videoId)) continue;
+        const attrs = m[2] || '';
+        const ariaTitle = attrs.match(/(?:aria-label|title)="([^"]+)"/i)?.[1]?.trim();
+        const innerText = (m[3] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        const resolvedTitle =
+          (ariaTitle && ariaTitle.length > 2 ? ariaTitle : '') ||
+          (innerText && innerText.length > 2 && !/^\d{1,2}:\d{2}/.test(innerText) ? innerText : '');
         seen.add(videoId);
         entries.push({
           index: entries.length + 1,
           videoId,
           canonicalUrl: `https://${domain}/${videoId}`,
-          title: `VK Видео · ${videoId.replace(/^video/, '')}`,
+          title: resolvedTitle || `VK Видео · ${videoId.replace(/^video/, '')}`,
           author: 'VK Видео',
           duration: '05:14',
           thumbnailUrl: '/src/assets/images/thumb_rutube_studio_1796828264623.jpg',
@@ -1025,7 +1033,9 @@ async function fetchVkPlaylistMeta(
       }
       if (entries.length > 0) {
         return {
-          title: titleMatch ? titleMatch.replace(/\s*\|\s*ВКонтакте.*$/i, '').trim() : `Плейлист VK Видео`,
+          title: titleMatch
+            ? titleMatch.replace(/\s*[|—-]\s*(?:ВКонтакте|VK Видео).*$/i, '').trim()
+            : `Плейлист VK Видео`,
           author: 'VK Видео',
           liveMetadata: true,
           entries,

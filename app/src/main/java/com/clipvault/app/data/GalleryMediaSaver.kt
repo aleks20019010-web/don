@@ -219,7 +219,17 @@ class GalleryMediaSaver(private val context: Context) {
             } else {
                 clipVaultRoot
             }.apply { mkdirs() }
-            val targetFile = File(targetDir, displayName)
+            val targetFile = run {
+                val initial = File(targetDir, displayName)
+                if (!initial.exists()) {
+                    initial
+                } else {
+                    val base = displayName.substringBeforeLast('.')
+                    val ext = displayName.substringAfterLast('.', "")
+                    val suffix = System.currentTimeMillis() % 100000
+                    File(targetDir, if (ext.isNotEmpty()) "${base}_$suffix.$ext" else "${base}_$suffix")
+                }
+            }
             sourceFile.copyTo(targetFile, overwrite = true)
 
             MediaScannerConnection.scanFile(

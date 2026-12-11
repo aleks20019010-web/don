@@ -29,10 +29,12 @@ import com.clipvault.app.data.VideoQuality
 import com.clipvault.app.ui.theme.ThemeSeed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -129,6 +131,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val activeJobs = mutableMapOf<String, Job>()
     private val downloadSemaphore = Semaphore(2)
     private var mediaToolJob: Job? = null
+    private var playlistEnrichJob: Job? = null
     private var pendingPermissionDeleteTask: DownloadTaskUi? = null
     private val pendingBulkDeleteQueue = ArrayDeque<DownloadTaskUi>()
 
@@ -277,6 +280,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openPlaylist(link: DetectedVideoLink) {
+        playlistEnrichJob?.cancel()
+        playlistEnrichJob = null
         val targetPlaylistUrl = link.playlistUrl ?: link.canonicalUrl
         val targetPlaylistId = link.playlistId ?: link.videoId
         val targetLink = link.copy(
@@ -326,6 +331,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         playlistSelectedIds = initialSelection
                     )
                 }
+
+                if (info.entries.any { it.needsMetadata }) {
+                    playlistEnrichJob = viewModelScope.launch(Dispatchers.IO) {
+                        enrichPlaylistEntries(targetLink.canonicalUrl, info)
+                    }
+                }
             }.onFailure { err ->
                 _uiState.update { state ->
                     if (state.activePlaylistLink?.canonicalUrl != targetLink.canonicalUrl) return@update state
@@ -333,6 +344,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         isLoadingPlaylist = false,
                         playlistError = err.localizedMessage ?: "Не удалось загрузить список видео плейлиста"
                     )
+                }
+            }
+        }
+    }
+
+    private suspend fun enrichPlaylistEntries(expectedCanonicalUrl: String, info: VideoPlaylistInfo) {
+        val targets = info.entries.filter { it.needsMetadata }
+        if (targets.isEmpty()) return
+        val enrichSemaphore = Semaphore(3)
+        coroutineScope {
+            for (entry in targets) {
+                if (!isActive || _uiState.value.activePlaylistLink?.canonicalUrl != expectedCanonicalUrl) {
+                    break
+                }
+                launch {
+                    enrichSemaphore.withPermit {
+                        if (!isActive || _uiState.value.activePlaylistLink?.canonicalUrl != expectedCanonicalUrl) {
+                            return@withPermit
+                        }
+                        val meta = runCatching { repository.fetchMetadata(entry.link) }.getOrNull() ?: return@withPermit
+                        val hasRealTitle = !isPlaceholderTitle(meta.title, entry.link)
+                        if (!hasRealTitle && meta.thumbnailUrl == null) return@withPermit
+
+                        _uiState.update { state ->
+                            if (state.activePlaylistLink?.canonicalUrl != expectedCanonicalUrl) return@update state
+                            val currentPl = state.playlistInfo ?: return@update state
+                            val updatedEntries = currentPl.entries.map { item ->
+                                if (item.link.videoId == entry.link.videoId) {
+                                    item.copy(
+                                        title = if (hasRealTitle) meta.title else item.title,
+                                        author = meta.author.takeIf { it.isNotBlank() } ?: item.author,
+                                        durationSec = if (meta.durationSec > 0L) meta.durationSec else item.durationSec,
+                                        thumbnailUrl = meta.thumbnailUrl ?: item.thumbnailUrl,
+                                        needsMetadata = !hasRealTitle
+                                    )
+                                } else item
+                            }
+                            val updatedPlThumb = currentPl.thumbnailUrl ?: meta.thumbnailUrl
+                            state.copy(
+                                playlistInfo = currentPl.copy(
+                                    thumbnailUrl = updatedPlThumb,
+                                    entries = updatedEntries
+                                )
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -373,6 +430,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissPlaylistPrompt() {
+        playlistEnrichJob?.cancel()
+        playlistEnrichJob = null
         _uiState.update {
             it.copy(
                 activePlaylistLink = null,
@@ -1227,6 +1286,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         persistCompletedHistory()
     }
 
+    private fun isPlaceholderTitle(title: String, link: DetectedVideoLink): Boolean {
+        val t = title.trim()
+        return t.isBlank() ||
+            t.startsWith("${link.platform.displayName} #") ||
+            t == "${link.platform.displayName} · ${link.videoId}" ||
+            t == link.videoId
+    }
+
+    private fun applyResolvedTaskMetadata(taskId: String, link: DetectedVideoLink, meta: VideoMetadata) {
+        val hasRealTitle = !isPlaceholderTitle(meta.title, link)
+        _uiState.update { state ->
+            state.copy(
+                tasks = state.tasks.map { item ->
+                    if (item.id == taskId) {
+                        item.copy(
+                            title = if (hasRealTitle) meta.title else item.title,
+                            author = meta.author.takeIf { it.isNotBlank() } ?: item.author,
+                            description = meta.description.takeIf { it.isNotBlank() } ?: item.description,
+                            thumbnailUrl = meta.thumbnailUrl ?: item.thumbnailUrl
+                        )
+                    } else item
+                }
+            )
+        }
+    }
+
     private fun launchDownloadTask(
         taskId: String,
         link: DetectedVideoLink,
@@ -1240,8 +1325,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val job = viewModelScope.launch {
             val app = getApplication<Application>()
             downloadSemaphore.withPermit {
+                var activeTitle = _uiState.value.tasks.firstOrNull { it.id == taskId }?.title ?: notificationTitle
+                val existingTask = _uiState.value.tasks.firstOrNull { it.id == taskId }
+                if (isPlaceholderTitle(activeTitle, link) || existingTask?.thumbnailUrl == null) {
+                    val earlyMeta = runCatching { repository.fetchMetadata(link) }.getOrNull()
+                    if (earlyMeta != null) {
+                        applyResolvedTaskMetadata(taskId, link, earlyMeta)
+                        if (!isPlaceholderTitle(earlyMeta.title, link)) {
+                            activeTitle = earlyMeta.title
+                        }
+                    }
+                }
+
                 val serviceIntent = Intent(app, DownloadForegroundService::class.java).apply {
-                    putExtra(DownloadForegroundService.EXTRA_TITLE, notificationTitle)
+                    putExtra(DownloadForegroundService.EXTRA_TITLE, activeTitle)
                     putExtra(DownloadForegroundService.EXTRA_PROGRESS, 0)
                 }
                 runCatching { ContextCompat.startForegroundService(app, serviceIntent) }
@@ -1252,7 +1349,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         link = link,
                         quality = quality,
                         folderSubdir = subdir,
-                        vkCompatibilityMode = vkCompat
+                        vkCompatibilityMode = vkCompat,
+                        preferredTitle = activeTitle,
+                        onMetadataResolved = { meta ->
+                            applyResolvedTaskMetadata(taskId, link, meta)
+                            if (!isPlaceholderTitle(meta.title, link)) {
+                                activeTitle = meta.title
+                            }
+                        }
                     ) { update ->
                         val percent = (update.progress * 100).toInt().coerceIn(0, 100)
                         if (percent - lastNotifiedPercent >= 3 || percent >= 99) {
@@ -1260,7 +1364,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             runCatching {
                                 app.startService(
                                     Intent(app, DownloadForegroundService::class.java).apply {
-                                        putExtra(DownloadForegroundService.EXTRA_TITLE, notificationTitle)
+                                        putExtra(DownloadForegroundService.EXTRA_TITLE, activeTitle)
                                         putExtra(DownloadForegroundService.EXTRA_PROGRESS, percent)
                                     }
                                 )

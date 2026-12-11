@@ -45,7 +45,8 @@ data class PlaylistVideoEntry(
     val title: String,
     val author: String,
     val durationSec: Long,
-    val thumbnailUrl: String?
+    val thumbnailUrl: String?,
+    val needsMetadata: Boolean = false
 )
 
 data class VideoPlaylistInfo(
@@ -118,15 +119,15 @@ class VideoExtractorRepository(
             runCatching { fetchYoutubeOEmbed(targetUrl) }.getOrNull()
         } else null
 
-        val title = info?.title
-            ?: ytOEmbed?.first
+        val title = cleanMetaString(info?.title)
+            ?: cleanMetaString(ytOEmbed?.first)
             ?: "${link.platform.displayName} · ${link.videoId}"
-        val author = info?.uploader
-            ?: ytOEmbed?.second
+        val author = cleanMetaString(info?.uploader)
+            ?: cleanMetaString(ytOEmbed?.second)
             ?: link.platform.displayName
-        val description = info?.description?.takeIf { it.isNotBlank() }
+        val description = cleanMetaString(info?.description)
             ?: "$title\nАвтор: $author\nИсточник: $targetUrl"
-        val thumb = info?.thumbnail?.takeIf { it.isNotBlank() }
+        val thumb = cleanMetaString(info?.thumbnail)?.takeIf { it.startsWith("http") }
             ?: ytOEmbed?.third
             ?: youtubeFallbackThumb
 
@@ -134,7 +135,7 @@ class VideoExtractorRepository(
             title = title,
             author = author,
             description = description,
-            durationSec = (info?.duration ?: 0).toLong(),
+            durationSec = (info?.duration ?: 0).toLong().coerceAtLeast(0L),
             thumbnailUrl = thumb
         )
     }
@@ -161,12 +162,29 @@ class VideoExtractorRepository(
                     executeFlatPlaylistJson(playlistUrl, "pl_fb_$safeTag")
                 }
 
-                parsePlaylistJson(
+                val parsed = parsePlaylistJson(
                     platform = link.platform,
                     playlistId = playlistId,
                     playlistUrl = playlistUrl,
                     rawOutput = rawOutput
                 )
+
+                val needsPlaylistHeaderEnrich = isGenericPlaylistTitle(parsed.title, playlistId, link.platform) ||
+                    parsed.thumbnailUrl.isNullOrBlank() ||
+                    parsed.entries.firstOrNull()?.needsMetadata == true
+
+                if (needsPlaylistHeaderEnrich) {
+                    val itemOneRaw = runCatching {
+                        executeFirstPlaylistItemJson(playlistUrl, "pl1_$safeTag")
+                    }.getOrNull()
+                    if (!itemOneRaw.isNullOrBlank()) {
+                        mergePlaylistHeadMetadata(parsed, itemOneRaw)
+                    } else {
+                        parsed
+                    }
+                } else {
+                    parsed
+                }
             }
         }
 
@@ -187,13 +205,111 @@ class VideoExtractorRepository(
         return out
     }
 
+    private fun executeFirstPlaylistItemJson(playlistUrl: String, processId: String): String {
+        val request = YoutubeDLRequest(playlistUrl).apply {
+            addOption("--dump-single-json")
+            addOption("--skip-download")
+            addOption("--no-warnings")
+            addOption("--ignore-errors")
+            addOption("--force-ipv4")
+            addOption("--playlist-items", "1")
+        }
+        val response = YoutubeDL.getInstance().execute(request, processId)
+        return response.out?.trim().orEmpty()
+    }
+
+    private fun cleanMetaString(value: String?): String? {
+        val trimmed = value?.trim() ?: return null
+        if (trimmed.isBlank() || trimmed.equals("NA", ignoreCase = true) || trimmed.equals("null", ignoreCase = true)) {
+            return null
+        }
+        return trimmed
+    }
+
+    private fun isGenericPlaylistTitle(title: String?, playlistId: String, platform: VideoPlatform): Boolean {
+        val t = cleanMetaString(title) ?: return true
+        if (t.equals("Плейлист VK Видео", ignoreCase = true) ||
+            t.equals("Плейлист YouTube", ignoreCase = true) ||
+            t.equals(platform.displayName, ignoreCase = true) ||
+            t.equals(playlistId, ignoreCase = true) ||
+            t.equals("pl_$playlistId", ignoreCase = true)
+        ) {
+            return true
+        }
+        return Regex("""^(?:playlist|album|videos?)[_\s:-]*-?\d+(?:_-?\d+)?$""", RegexOption.IGNORE_CASE).matches(t)
+    }
+
+    private fun mergePlaylistHeadMetadata(base: VideoPlaylistInfo, rawOneJson: String): VideoPlaylistInfo {
+        val jsonStart = rawOneJson.indexOf('{')
+        if (jsonStart < 0) return base
+        val root = runCatching { json.parseToJsonElement(rawOneJson.substring(jsonStart)).jsonObject }.getOrNull()
+            ?: return base
+
+        val entriesArr = root["entries"]?.jsonArray
+        val firstObj = entriesArr
+            ?.firstOrNull { it !is JsonNull }
+            ?.let { it as? JsonObject }
+            ?: root
+
+        val resolvedPlTitle = cleanMetaString(root["playlist_title"]?.jsonPrimitive?.contentOrNull)
+            ?: cleanMetaString(firstObj["playlist_title"]?.jsonPrimitive?.contentOrNull)
+            ?: cleanMetaString(firstObj["playlist"]?.jsonPrimitive?.contentOrNull)
+            ?: cleanMetaString(root["title"]?.jsonPrimitive?.contentOrNull)
+                ?.takeUnless { isGenericPlaylistTitle(it, base.playlistId, base.platform) }
+            ?: base.title
+
+        val resolvedPlAuthor = cleanMetaString(root["playlist_uploader"]?.jsonPrimitive?.contentOrNull)
+            ?: cleanMetaString(firstObj["playlist_uploader"]?.jsonPrimitive?.contentOrNull)
+            ?: cleanMetaString(root["uploader"]?.jsonPrimitive?.contentOrNull)
+            ?: cleanMetaString(root["channel"]?.jsonPrimitive?.contentOrNull)
+            ?: cleanMetaString(firstObj["uploader"]?.jsonPrimitive?.contentOrNull)
+            ?: base.author
+
+        val firstTitle = cleanMetaString(firstObj["title"]?.jsonPrimitive?.contentOrNull)
+            ?: cleanMetaString(firstObj["fulltitle"]?.jsonPrimitive?.contentOrNull)
+        val firstAuthor = cleanMetaString(firstObj["uploader"]?.jsonPrimitive?.contentOrNull)
+            ?: cleanMetaString(firstObj["channel"]?.jsonPrimitive?.contentOrNull)
+            ?: resolvedPlAuthor
+        val firstDuration = firstObj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong()?.coerceAtLeast(0L)
+        val firstThumb = extractThumbFromObject(firstObj)
+        val firstId = cleanMetaString(firstObj["id"]?.jsonPrimitive?.contentOrNull)
+
+        val updatedEntries = base.entries.mapIndexed { idx, entry ->
+            val matchesFirst = idx == 0 || (firstId != null && (entry.link.videoId == firstId || entry.link.videoId.endsWith(firstId)))
+            if (matchesFirst && entry.needsMetadata) {
+                entry.copy(
+                    title = firstTitle ?: entry.title,
+                    author = firstAuthor,
+                    durationSec = firstDuration ?: entry.durationSec,
+                    thumbnailUrl = firstThumb ?: entry.thumbnailUrl,
+                    needsMetadata = firstTitle == null
+                )
+            } else {
+                entry
+            }
+        }
+
+        val resolvedPlThumb = base.thumbnailUrl
+            ?: extractThumbFromObject(root)
+            ?: firstThumb
+            ?: updatedEntries.firstOrNull()?.thumbnailUrl
+
+        return base.copy(
+            title = resolvedPlTitle,
+            author = resolvedPlAuthor,
+            thumbnailUrl = resolvedPlThumb,
+            entries = updatedEntries
+        )
+    }
+
     private fun extractThumbFromObject(obj: JsonObject): String? {
-        val direct = obj["thumbnail"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") }
+        val direct = cleanMetaString(obj["thumbnail"]?.jsonPrimitive?.contentOrNull)?.takeIf { it.startsWith("http") }
         if (direct != null) return direct
         return (obj["thumbnails"] as? kotlinx.serialization.json.JsonArray)
             ?.lastOrNull()
             ?.let { it as? JsonObject }
             ?.get("url")?.jsonPrimitive?.contentOrNull
+            ?.let { cleanMetaString(it) }
             ?.takeIf { it.startsWith("http") }
     }
 
@@ -209,13 +325,14 @@ class VideoExtractorRepository(
         }
         val root = json.parseToJsonElement(rawOutput.substring(jsonStart)).jsonObject
         val defaultTitle = if (platform == VideoPlatform.VK) "Плейлист VK Видео" else "Плейлист YouTube"
-        val playlistTitle = root["title"]?.jsonPrimitive?.contentOrNull?.trim()
-            ?.takeIf { it.isNotBlank() }
+        val candidateTitle = cleanMetaString(root["playlist_title"]?.jsonPrimitive?.contentOrNull)
+            ?: cleanMetaString(root["title"]?.jsonPrimitive?.contentOrNull)
+        val playlistTitle = candidateTitle
+            ?.takeUnless { isGenericPlaylistTitle(it, playlistId, platform) }
             ?: defaultTitle
-        val playlistAuthor = root["uploader"]?.jsonPrimitive?.contentOrNull?.trim()
-            ?.takeIf { it.isNotBlank() }
-            ?: root["channel"]?.jsonPrimitive?.contentOrNull?.trim()
-                ?.takeIf { it.isNotBlank() }
+        val playlistAuthor = cleanMetaString(root["playlist_uploader"]?.jsonPrimitive?.contentOrNull)
+            ?: cleanMetaString(root["uploader"]?.jsonPrimitive?.contentOrNull)
+            ?: cleanMetaString(root["channel"]?.jsonPrimitive?.contentOrNull)
             ?: platform.displayName
 
         val entriesArray = root["entries"]?.jsonArray ?: emptyList()
@@ -227,16 +344,19 @@ class VideoExtractorRepository(
             if (elem is JsonNull) return@forEach
             val obj = (elem as? JsonObject) ?: return@forEach
 
-            val rawTitle = obj["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val rawTitle = cleanMetaString(obj["title"]?.jsonPrimitive?.contentOrNull)
+                ?: cleanMetaString(obj["fulltitle"]?.jsonPrimitive?.contentOrNull)
+                ?: cleanMetaString(obj["alt_title"]?.jsonPrimitive?.contentOrNull)
+                ?: ""
             if (rawTitle.equals("[Deleted video]", ignoreCase = true) ||
                 rawTitle.equals("[Private video]", ignoreCase = true)
             ) {
                 return@forEach
             }
 
-            val rawId = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            val rawUrl = obj["webpage_url"]?.jsonPrimitive?.contentOrNull?.trim()
-                ?: obj["url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val rawId = cleanMetaString(obj["id"]?.jsonPrimitive?.contentOrNull).orEmpty()
+            val rawUrl = cleanMetaString(obj["webpage_url"]?.jsonPrimitive?.contentOrNull)
+                ?: cleanMetaString(obj["url"]?.jsonPrimitive?.contentOrNull).orEmpty()
 
             val entryLink: DetectedVideoLink
             val fallbackThumb: String?
@@ -283,11 +403,13 @@ class VideoExtractorRepository(
                 fallbackThumb = "https://i.ytimg.com/vi/$ytId/hqdefault.jpg"
             }
 
-            val entryTitle = rawTitle.ifBlank { "${platform.displayName} #${parsedEntries.size + 1}" }
-            val entryAuthor = obj["uploader"]?.jsonPrimitive?.contentOrNull?.trim()
-                ?.takeIf { it.isNotBlank() }
-                ?: obj["channel"]?.jsonPrimitive?.contentOrNull?.trim()
-                    ?.takeIf { it.isNotBlank() }
+            val looksLikeRawId = rawTitle.equals(entryLink.videoId, ignoreCase = true) ||
+                rawTitle.equals(rawId, ignoreCase = true)
+            val hasRealTitle = rawTitle.isNotBlank() && !looksLikeRawId
+            val entryTitle = if (hasRealTitle) rawTitle else "${platform.displayName} #${parsedEntries.size + 1}"
+            val entryAuthor = cleanMetaString(obj["uploader"]?.jsonPrimitive?.contentOrNull)
+                ?: cleanMetaString(obj["channel"]?.jsonPrimitive?.contentOrNull)
+                ?: cleanMetaString(obj["creator"]?.jsonPrimitive?.contentOrNull)
                 ?: playlistAuthor
             val durationSec = obj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong()?.coerceAtLeast(0L) ?: 0L
             val thumb = extractThumbFromObject(obj) ?: fallbackThumb
@@ -298,7 +420,8 @@ class VideoExtractorRepository(
                 title = entryTitle,
                 author = entryAuthor,
                 durationSec = durationSec,
-                thumbnailUrl = thumb
+                thumbnailUrl = thumb,
+                needsMetadata = !hasRealTitle || thumb == null
             )
         }
 
@@ -324,6 +447,8 @@ class VideoExtractorRepository(
         quality: VideoQuality,
         folderSubdir: String? = null,
         vkCompatibilityMode: Boolean = true,
+        preferredTitle: String? = null,
+        onMetadataResolved: ((VideoMetadata) -> Unit)? = null,
         onProgress: (DownloadProgressUpdate) -> Unit
     ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
@@ -408,11 +533,26 @@ class VideoExtractorRepository(
                 }
             }
 
+            val infoJsonFile = cacheDir.listFiles()
+                ?.firstOrNull {
+                    it.name.startsWith(safePrefix) &&
+                        it.name.endsWith(".info.json", ignoreCase = true) &&
+                        it.length() > 0L
+                }
+            val resolvedMeta = infoJsonFile?.let { parseInfoJsonMetadata(it, link) }
+            if (resolvedMeta != null) {
+                onMetadataResolved?.invoke(resolvedMeta)
+            }
+            cacheDir.listFiles()
+                ?.filter { it.name.startsWith(safePrefix) && it.name.endsWith(".info.json", ignoreCase = true) }
+                ?.forEach { it.delete() }
+
             var downloadedFile = cacheDir.listFiles()
                 ?.firstOrNull {
                     it.name.startsWith(safePrefix) &&
                         !it.name.endsWith(".part") &&
                         !it.name.endsWith(".ytdl") &&
+                        !it.name.endsWith(".json", ignoreCase = true) &&
                         it.length() > 0
                 }
                 ?: error("Итоговый медиафайл не найден после обработки")
@@ -459,14 +599,26 @@ class VideoExtractorRepository(
                 )
             )
 
+            val ext = downloadedFile.extension.lowercase().ifBlank { if (isAudio) "m4a" else "mp4" }
+            val candidateTitle = resolvedMeta?.title
+                ?: preferredTitle?.takeUnless { isPlaceholderTitle(it, link) }
+            val displayFileName = buildSafeDisplayFileName(
+                title = candidateTitle,
+                fallbackBase = "${link.platform.folderName}_${link.videoId}",
+                extension = ext
+            )
+
             val savedUri = gallerySaver.saveToPublicGallery(
                 sourceFile = downloadedFile,
-                displayName = downloadedFile.name,
+                displayName = displayFileName,
                 isAudio = isAudio,
                 folderSubdir = folderSubdir
             )
 
-            downloadedFile.delete()
+            cacheDir.listFiles()
+                ?.filter { it.name.startsWith(safePrefix) }
+                ?.forEach { it.delete() }
+
             onProgress(
                 DownloadProgressUpdate(
                     progress = 1f,
@@ -477,6 +629,59 @@ class VideoExtractorRepository(
             )
             savedUri
         }
+    }
+
+    private fun isPlaceholderTitle(title: String, link: DetectedVideoLink): Boolean {
+        val t = title.trim()
+        return t.isBlank() ||
+            t.startsWith("${link.platform.displayName} #") ||
+            t == "${link.platform.displayName} · ${link.videoId}" ||
+            t == link.videoId
+    }
+
+    private fun buildSafeDisplayFileName(
+        title: String?,
+        fallbackBase: String,
+        extension: String
+    ): String {
+        val base = (title ?: "")
+            .replace(Regex("""[\\/:*?"<>|\r\n\t]+"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim('.', ' ')
+            .take(80)
+            .trim('.', ' ')
+            .ifBlank {
+                fallbackBase
+                    .replace(Regex("""[\\/:*?"<>|\r\n\t]+"""), "_")
+                    .take(48)
+                    .ifBlank { "ClipVault_Video" }
+            }
+        return "$base.$extension"
+    }
+
+    private fun parseInfoJsonMetadata(infoFile: File, link: DetectedVideoLink): VideoMetadata? {
+        return runCatching {
+            val raw = infoFile.readText()
+            val obj = json.parseToJsonElement(raw).jsonObject
+            val title = cleanMetaString(obj["title"]?.jsonPrimitive?.contentOrNull)
+                ?: cleanMetaString(obj["fulltitle"]?.jsonPrimitive?.contentOrNull)
+                ?: return@runCatching null
+            val author = cleanMetaString(obj["uploader"]?.jsonPrimitive?.contentOrNull)
+                ?: cleanMetaString(obj["channel"]?.jsonPrimitive?.contentOrNull)
+                ?: cleanMetaString(obj["creator"]?.jsonPrimitive?.contentOrNull)
+                ?: link.platform.displayName
+            val description = cleanMetaString(obj["description"]?.jsonPrimitive?.contentOrNull)
+                ?: "$title\nАвтор: $author\nИсточник: ${link.canonicalUrl}"
+            val durationSec = obj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong()?.coerceAtLeast(0L) ?: 0L
+            val thumb = extractThumbFromObject(obj)
+            VideoMetadata(
+                title = title,
+                author = author,
+                description = description,
+                durationSec = durationSec,
+                thumbnailUrl = thumb
+            )
+        }.getOrNull()
     }
 
     suspend fun downloadCoverImage(
@@ -632,6 +837,7 @@ class VideoExtractorRepository(
                 addOption("--http-chunk-size", "10M")
             }
         }
+        addOption("--write-info-json")
         addOption("-o", outputTemplate)
 
         if (quality == VideoQuality.AUDIO_M4A) {
