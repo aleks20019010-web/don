@@ -44,6 +44,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 data class DownloadTaskUi(
     val id: String = UUID.randomUUID().toString(),
@@ -352,20 +353,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun enrichPlaylistEntries(expectedCanonicalUrl: String, info: VideoPlaylistInfo) {
         val targets = info.entries.filter { it.needsMetadata }
         if (targets.isEmpty()) return
-        val enrichSemaphore = Semaphore(3)
+        val cursor = AtomicInteger(0)
         coroutineScope {
-            for (entry in targets) {
-                if (!isActive || _uiState.value.activePlaylistLink?.canonicalUrl != expectedCanonicalUrl) {
-                    break
-                }
+            repeat(3) {
                 launch {
-                    enrichSemaphore.withPermit {
-                        if (!isActive || _uiState.value.activePlaylistLink?.canonicalUrl != expectedCanonicalUrl) {
-                            return@withPermit
-                        }
-                        val meta = runCatching { repository.fetchMetadata(entry.link) }.getOrNull() ?: return@withPermit
+                    while (isActive && _uiState.value.activePlaylistLink?.canonicalUrl == expectedCanonicalUrl) {
+                        val idx = cursor.getAndIncrement()
+                        if (idx >= targets.size) break
+                        val entry = targets[idx]
+                        val meta = runCatching { repository.fetchMetadata(entry.link) }.getOrNull() ?: continue
                         val hasRealTitle = !isPlaceholderTitle(meta.title, entry.link)
-                        if (!hasRealTitle && meta.thumbnailUrl == null) return@withPermit
+                        if (!hasRealTitle && meta.thumbnailUrl == null) continue
 
                         _uiState.update { state ->
                             if (state.activePlaylistLink?.canonicalUrl != expectedCanonicalUrl) return@update state
@@ -1490,7 +1488,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun persistCompletedHistory() {
-        val completed = _uiState.value.tasks.filter { it.isCompleted }.take(80)
+        val completed = _uiState.value.tasks.filter { it.isCompleted }.take(500)
         viewModelScope.launch(Dispatchers.IO) {
             val records = completed.map { task ->
                 PersistedTaskRecord(

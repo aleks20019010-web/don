@@ -195,7 +195,7 @@ class VideoExtractorRepository(
             addOption("--no-warnings")
             addOption("--ignore-errors")
             addOption("--force-ipv4")
-            addOption("--playlist-end", "100")
+            addOption("--playlist-end", "500")
         }
         val response = YoutubeDL.getInstance().execute(request, processId)
         val out = response.out?.trim().orEmpty()
