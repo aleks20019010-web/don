@@ -53,6 +53,7 @@ import com.clipvault.app.ui.screens.HomeScreen
 import com.clipvault.app.ui.screens.InAppVideoPlayerSheet
 import com.clipvault.app.ui.screens.MediaToolsBottomSheet
 import com.clipvault.app.ui.screens.SettingsScreen
+import com.clipvault.app.ui.screens.YoutubePlaylistBottomSheet
 import com.clipvault.app.ui.theme.ClipVaultTheme
 import com.clipvault.app.ui.theme.NeonGlassBackdrop
 import com.clipvault.app.ui.theme.NeonTokens
@@ -271,6 +272,26 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        state.activePlaylistId?.let { playlistId ->
+                            YoutubePlaylistBottomSheet(
+                                playlistInfo = state.playlistInfo,
+                                isLoading = state.isLoadingPlaylist,
+                                error = state.playlistError,
+                                selectedIds = state.playlistSelectedIds,
+                                duplicateIds = state.playlistDuplicateIds,
+                                selectedQuality = state.playlistSelectedQuality,
+                                subfolderEnabled = state.playlistSubfolderEnabled,
+                                onToggleVideo = viewModel::togglePlaylistVideoSelection,
+                                onSelectAll = viewModel::selectAllPlaylistVideos,
+                                onClearSelection = viewModel::clearPlaylistSelection,
+                                onSelectQuality = viewModel::selectPlaylistQuality,
+                                onToggleSubfolder = viewModel::setPlaylistSubfolderEnabled,
+                                onRetry = { viewModel.openPlaylistById(playlistId) },
+                                onStartDownload = viewModel::startPlaylistDownloads,
+                                onDismiss = viewModel::dismissPlaylistPrompt
+                            )
+                        }
+
                         state.clipboardPromptLink?.let { detectedLink ->
                             ClipboardPromptSheet(
                                 link = detectedLink,
@@ -283,6 +304,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenExisting = viewModel::openDuplicateInPlayer,
                                 onSaveCover = viewModel::saveCoverFromPrompt,
                                 onSaveSubtitles = viewModel::saveSubtitlesFromPrompt,
+                                onInspectPlaylist = viewModel::openPlaylistById,
                                 onConfirmDownload = viewModel::startDownloadFromPrompt,
                                 onDismiss = viewModel::dismissClipboardPrompt
                             )

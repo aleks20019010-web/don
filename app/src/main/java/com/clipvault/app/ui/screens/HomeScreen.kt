@@ -25,8 +25,10 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Subtitles
@@ -54,6 +56,7 @@ import com.clipvault.app.data.DetectedVideoLink
 import com.clipvault.app.data.VideoMetadata
 import com.clipvault.app.data.VideoPlatform
 import com.clipvault.app.data.VideoQuality
+import com.clipvault.app.data.YoutubePlaylistInfo
 import com.clipvault.app.ui.DownloadTaskUi
 import com.clipvault.app.ui.MainUiState
 import com.clipvault.app.ui.theme.LocalNeonPalette
@@ -136,7 +139,7 @@ fun HomeScreen(
                         shape = RoundedCornerShape(16.dp),
                         placeholder = {
                             Text(
-                                "Вставьте одну или несколько ссылок...",
+                                "Вставьте ссылку, плейлист YouTube или список URL...",
                                 color = NeonTokens.TextSecondary.copy(alpha = 0.72f)
                             )
                         },
@@ -708,6 +711,7 @@ fun ClipboardPromptSheet(
     onOpenExisting: (DownloadTaskUi) -> Unit,
     onSaveCover: () -> Unit = {},
     onSaveSubtitles: () -> Unit = {},
+    onInspectPlaylist: ((String) -> Unit)? = null,
     onConfirmDownload: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -894,6 +898,28 @@ fun ClipboardPromptSheet(
                     Icon(Icons.Rounded.Subtitles, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Субтитры SRT", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+
+            if (link.platform == VideoPlatform.YOUTUBE &&
+                link.playlistId != null &&
+                onInspectPlaylist != null
+            ) {
+                OutlinedButton(
+                    onClick = { onInspectPlaylist(link.playlistId) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = NeonTokens.Red.copy(alpha = 0.14f),
+                        contentColor = Color(0xFFFF8FA3)
+                    )
+                ) {
+                    Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Открыть весь плейлист YouTube", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -1295,5 +1321,411 @@ fun BatchQueueBottomSheet(
                 )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun YoutubePlaylistBottomSheet(
+    playlistInfo: YoutubePlaylistInfo?,
+    isLoading: Boolean,
+    error: String?,
+    selectedIds: Set<String>,
+    duplicateIds: Set<String>,
+    selectedQuality: VideoQuality,
+    subfolderEnabled: Boolean,
+    onToggleVideo: (String) -> Unit,
+    onSelectAll: (skipDuplicates: Boolean) -> Unit,
+    onClearSelection: () -> Unit,
+    onSelectQuality: (VideoQuality) -> Unit,
+    onToggleSubfolder: (Boolean) -> Unit,
+    onRetry: () -> Unit,
+    onStartDownload: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val neon = LocalNeonPalette.current
+    val entries = playlistInfo?.entries.orEmpty()
+    val selectedCount = entries.count { it.link.videoId in selectedIds }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = NeonTokens.GlassSheet,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 12.dp)
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(NeonTokens.Red, neon.primaryAccent, neon.secondaryAccent)
+                        )
+                    )
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlaylistPlay,
+                        contentDescription = null,
+                        tint = NeonTokens.Red,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Column {
+                        Text(
+                            text = playlistInfo?.title ?: "Плейлист YouTube",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = NeonTokens.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = when {
+                                isLoading -> "Загружаем список видео из YouTube..."
+                                playlistInfo != null -> "${playlistInfo.author} · ${entries.size} видео (по 2 потока)"
+                                else -> "Проверка плейлиста"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NeonTokens.TextSecondary
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Закрыть", tint = NeonTokens.TextSecondary)
+                }
+            }
+
+            if (isLoading) {
+                NeonGlassCard(
+                    shape = RoundedCornerShape(16.dp),
+                    borderColors = listOf(neon.primaryAccent.copy(alpha = 0.55f), NeonTokens.Red.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            color = neon.primaryAccent,
+                            strokeWidth = 2.5.dp
+                        )
+                        Text(
+                            text = "Получение состава плейлиста через yt-dlp...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = NeonTokens.TextPrimary
+                        )
+                    }
+                }
+            } else if (error != null) {
+                NeonGlassCard(
+                    shape = RoundedCornerShape(16.dp),
+                    borderColors = listOf(NeonTokens.Red.copy(alpha = 0.85f), NeonTokens.Red.copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFFFFB3C6)
+                        )
+                        Button(
+                            onClick = onRetry,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = neon.primaryAccent,
+                                contentColor = Color(0xFF03141F)
+                            )
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Повторить")
+                        }
+                    }
+                }
+            } else if (playlistInfo != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (duplicateIds.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { onSelectAll(true) },
+                            modifier = Modifier.weight(1f).height(36.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.55f))
+                        ) {
+                            Text(
+                                text = "Только новые",
+                                fontSize = 11.sp,
+                                color = neon.secondaryAccent,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { onSelectAll(false) },
+                        modifier = Modifier.weight(1f).height(36.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        border = BorderStroke(1.dp, neon.primaryAccent.copy(alpha = 0.55f))
+                    ) {
+                        Text(
+                            text = "Выбрать все",
+                            fontSize = 11.sp,
+                            color = neon.primaryAccent,
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onClearSelection,
+                        modifier = Modifier.weight(1f).height(36.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f))
+                    ) {
+                        Text(
+                            text = "Снять все",
+                            fontSize = 11.sp,
+                            color = NeonTokens.TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(
+                        items = entries,
+                        key = { it.link.videoId }
+                    ) { entry ->
+                        val checked = entry.link.videoId in selectedIds
+                        val isDuplicate = entry.link.videoId in duplicateIds
+                        NeonGlassCard(
+                            onClick = { onToggleVideo(entry.link.videoId) },
+                            shape = RoundedCornerShape(14.dp),
+                            borderColors = if (checked) {
+                                listOf(neon.primaryAccent.copy(alpha = 0.72f), neon.secondaryAccent.copy(alpha = 0.40f))
+                            } else {
+                                listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f))
+                            },
+                            glassAlpha = if (checked) 0.78f else 0.52f
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${entry.index}.",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = neon.primaryAccent,
+                                    modifier = Modifier.width(24.dp)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 56.dp, height = 36.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF0A1428))
+                                ) {
+                                    VideoThumbnailPreview(
+                                        thumbnailUrl = entry.thumbnailUrl,
+                                        galleryUri = null,
+                                        contentDescription = entry.title,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.title,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = NeonTokens.TextPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        lineHeight = 15.sp
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        val durText = formatPlaylistDuration(entry.durationSec)
+                                        Text(
+                                            text = if (durText.isNotEmpty()) "${entry.author} · $durText" else entry.author,
+                                            fontSize = 10.sp,
+                                            color = NeonTokens.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (isDuplicate) {
+                                            Text(
+                                                text = "в галерее",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFFFFD166)
+                                            )
+                                        }
+                                    }
+                                }
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { onToggleVideo(entry.link.videoId) },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = neon.primaryAccent,
+                                        checkmarkColor = Color(0xFF03141F),
+                                        uncheckedColor = NeonTokens.TextSecondary
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                NeonGlassCard(
+                    shape = RoundedCornerShape(14.dp),
+                    borderColors = listOf(neon.secondaryAccent.copy(alpha = 0.45f), Color.White.copy(alpha = 0.12f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = null,
+                                tint = neon.secondaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Отдельная папка плейлиста",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = NeonTokens.TextPrimary
+                                )
+                                Text(
+                                    text = "ClipVault/${playlistInfo.title.take(28)}",
+                                    fontSize = 10.sp,
+                                    color = NeonTokens.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = subfolderEnabled,
+                            onCheckedChange = onToggleSubfolder
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    VideoQuality.entries.forEach { q ->
+                        val active = q == selectedQuality
+                        Surface(
+                            onClick = { onSelectQuality(q) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) neon.primaryAccent.copy(alpha = 0.22f) else Color(0x66111C38),
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) neon.primaryAccent else Color.White.copy(alpha = 0.14f)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = when (q) {
+                                        VideoQuality.UHD_4K -> "4K"
+                                        VideoQuality.FHD_1080 -> "1080p"
+                                        VideoQuality.HD_720 -> "720p"
+                                        VideoQuality.AUDIO_M4A -> "M4A"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) neon.primaryAccent else NeonTokens.TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onStartDownload,
+                    enabled = selectedCount > 0,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = neon.primaryAccent,
+                        contentColor = Color(0xFF03141F)
+                    )
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (selectedCount > 0) "Скачать выбранные ($selectedCount)" else "Выберите хотя бы 1 видео",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatPlaylistDuration(durationSec: Long): String {
+    if (durationSec <= 0L) return ""
+    val hrs = durationSec / 3600
+    val mins = (durationSec % 3600) / 60
+    val secs = durationSec % 60
+    return if (hrs > 0L) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", hrs, mins, secs)
+    } else {
+        String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
     }
 }

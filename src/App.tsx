@@ -209,7 +209,7 @@ export default function App() {
                 }}
               />
               <p className="text-base text-[#B6C6E3] leading-relaxed max-w-[62ch]">
-                9 площадок, пакетная очередь из нескольких ссылок, авто-H.264 для VK, обновление yt-dlp в настройках
+                9 площадок, плейлисты YouTube, пакетная очередь из нескольких ссылок, авто-H.264 для VK, обновление yt-dlp в настройках
                 и встроенная видеостудия на Media3: таймлайн, разрезка, скорость, фильтры, логотип/водяной знак, текст,
                 формат 9:16 и фоновая музыка.
               </p>
@@ -223,20 +223,33 @@ export default function App() {
                     Проверка автоперехвата из буфера обмена
                   </h2>
                   <p className="text-sm text-[#A7B7D6]">
-                    Нажмите на площадку или тест пакета — смартфон справа откроет загрузку, обложку или очередь.
+                    Нажмите на площадку, плейлист YouTube или тест пакета — смартфон справа откроет загрузку, обложку или очередь.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleSimulateClipboard(
-                      'https://www.tiktok.com/@scout2015/video/6718335390845095173\nhttps://www.instagram.com/reel/C9xK2mLpQ8v/\nhttps://vk.com/video-22822305_456241864'
-                    )
-                  }
-                  className="px-3 py-1.5 rounded-xl text-xs font-bold border border-[#00FF9D]/55 bg-[#00FF9D]/14 text-[#00FF9D] hover:bg-[#00FF9D]/22 transition-colors whitespace-nowrap"
-                >
-                  Тест пакета (3 ссылки)
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleSimulateClipboard(
+                        'https://www.youtube.com/playlist?list=PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj'
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold border border-[#FF2E63]/55 bg-[#FF2E63]/14 text-[#FF8FA3] hover:bg-[#FF2E63]/22 transition-colors whitespace-nowrap"
+                  >
+                    Плейлист YouTube
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleSimulateClipboard(
+                        'https://www.tiktok.com/@scout2015/video/6718335390845095173\nhttps://www.instagram.com/reel/C9xK2mLpQ8v/\nhttps://vk.com/video-22822305_456241864'
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold border border-[#00FF9D]/55 bg-[#00FF9D]/14 text-[#00FF9D] hover:bg-[#00FF9D]/22 transition-colors whitespace-nowrap"
+                  >
+                    Тест пакета (3 ссылки)
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

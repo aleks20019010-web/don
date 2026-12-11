@@ -168,12 +168,31 @@ export interface InspectedVideo {
   platform: PlatformId;
   videoId: string;
   canonicalUrl: string;
+  playlistId?: string;
   title: string;
   author: string;
   description: string;
   duration: string;
   thumbnailUrl: string;
   qualities: QualityOption[];
+}
+
+export interface PlaylistEntryItem {
+  index: number;
+  videoId: string;
+  canonicalUrl: string;
+  title: string;
+  author: string;
+  duration: string;
+  thumbnailUrl: string;
+}
+
+export interface InspectedPlaylist {
+  playlistId: string;
+  canonicalUrl: string;
+  title: string;
+  author: string;
+  entries: PlaylistEntryItem[];
 }
 
 export interface DownloadTask {
@@ -476,6 +495,14 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
   const [batchQualityId, setBatchQualityId] = useState('1080p');
   const [batchSkipDupes, setBatchSkipDupes] = useState(true);
 
+  const [playlistSheetOpen, setPlaylistSheetOpen] = useState(false);
+  const [playlistLoading, setPlaylistLoading] = useState(false);
+  const [playlistError, setPlaylistError] = useState<string | null>(null);
+  const [inspectedPlaylist, setInspectedPlaylist] = useState<InspectedPlaylist | null>(null);
+  const [playlistSelectedIds, setPlaylistSelectedIds] = useState<string[]>([]);
+  const [playlistQualityId, setPlaylistQualityId] = useState('1080p');
+  const [playlistSubfolderEnabled, setPlaylistSubfolderEnabled] = useState(true);
+
   const [ytdlVersion, setYtdlVersion] = useState('2025.03.31');
   const [isUpdatingYtdl, setIsUpdatingYtdl] = useState(false);
   const [ytdlStatus, setYtdlStatus] = useState(
@@ -556,6 +583,51 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     setBatchQueue(items);
   };
 
+  const openYoutubePlaylistSheet = async (playlistIdOrUrl: string) => {
+    setSheetOpen(false);
+    setBatchQueue([]);
+    setPlaylistSheetOpen(true);
+    setPlaylistLoading(true);
+    setPlaylistError(null);
+    setInspectedPlaylist(null);
+    setPlaylistSelectedIds([]);
+    setPlaylistQualityId(preferredQuality);
+
+    try {
+      const payload = playlistIdOrUrl.includes('http')
+        ? { url: playlistIdOrUrl }
+        : { playlistId: playlistIdOrUrl };
+      const response = await fetch('/api/inspect-playlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) {
+        setPlaylistError(data.error || 'Не удалось загрузить плейлист YouTube.');
+        setPlaylistLoading(false);
+        return;
+      }
+
+      const entries = (data.entries || []) as PlaylistEntryItem[];
+      const newIds = entries
+        .filter((e) => !tasks.some((t) => t.videoKey === `youtube:${e.videoId}`))
+        .map((e) => e.videoId);
+      setInspectedPlaylist({
+        playlistId: data.playlistId,
+        canonicalUrl: data.canonicalUrl,
+        title: data.title,
+        author: data.author,
+        entries,
+      });
+      setPlaylistSelectedIds(newIds.length > 0 ? newIds : entries.map((e) => e.videoId));
+    } catch {
+      setPlaylistError('Сетевая ошибка при загрузке плейлиста.');
+    } finally {
+      setPlaylistLoading(false);
+    }
+  };
+
   const inspectAndPrompt = async (rawUrl: string) => {
     const trimmed = rawUrl.trim();
     if (!trimmed) return;
@@ -567,6 +639,13 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     }
 
     const targetSingle = extracted[0] || trimmed;
+    if (/youtube\.com\/playlist\b/i.test(targetSingle) && /[?&]list=([a-zA-Z0-9_-]{4,80})/i.test(targetSingle)) {
+      const listMatch = targetSingle.match(/[?&]list=([a-zA-Z0-9_-]{4,80})/i);
+      if (listMatch?.[1]) {
+        void openYoutubePlaylistSheet(listMatch[1]);
+        return;
+      }
+    }
 
     setSheetOpen(true);
     setSheetLoading(true);
@@ -590,6 +669,13 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         return;
       }
 
+      if (data.isPlaylist && data.playlistId) {
+        setSheetOpen(false);
+        setSheetLoading(false);
+        void openYoutubePlaylistSheet(data.playlistId);
+        return;
+      }
+
       const platform = data.platform as PlatformId;
       const qualities = (data.qualities || []) as QualityOption[];
       const hasPreferred = qualities.some((q) => q.id === preferredQuality);
@@ -599,6 +685,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         platform,
         videoId: data.videoId,
         canonicalUrl: data.canonicalUrl,
+        playlistId: typeof data.playlistId === 'string' && data.playlistId ? data.playlistId : undefined,
         title: data.title,
         author: data.author,
         description:
@@ -735,6 +822,88 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
             })
           );
         }, 380);
+      }, delayMs);
+    });
+  };
+
+  const handleStartPlaylistDownload = () => {
+    if (!inspectedPlaylist) return;
+    const targets = inspectedPlaylist.entries.filter((e) => playlistSelectedIds.includes(e.videoId));
+    if (targets.length === 0) return;
+
+    const isAudio = playlistQualityId === 'audio';
+    const qLabel =
+      playlistQualityId === '2160p'
+        ? '2160p 4K UHD'
+        : playlistQualityId === '1080p'
+        ? '1080p Full HD'
+        : playlistQualityId === '720p'
+        ? '720p HD'
+        : 'Только аудио';
+
+    const cleanFolderTitle = inspectedPlaylist.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 28);
+    const platformPart = organizeByPlatform ? '/YouTube' : '';
+    const playlistPart = playlistSubfolderEnabled ? `/${cleanFolderTitle}` : '';
+    const rootFolder = `${isAudio ? 'Music' : 'Movies'}/ClipVault${platformPart}${playlistPart}`;
+
+    const createdTasks: DownloadTask[] = targets.map((entry, idx) => ({
+      id: `pl-${Date.now()}-${idx}`,
+      videoKey: `youtube:${entry.videoId}`,
+      title: entry.title,
+      author: entry.author,
+      description: `${entry.title}\nПлейлист: ${inspectedPlaylist.title}\nАвтор: ${entry.author}\nСсылка: ${entry.canonicalUrl}`,
+      platform: 'youtube',
+      qualityLabel: qLabel,
+      sizeLabel: isAudio ? '6.4 MB' : playlistQualityId === '2160p' ? '248.0 MB' : '74.2 MB',
+      totalMb: isAudio ? 6.4 : 74.2,
+      duration: entry.duration,
+      durationSeconds: parseDurationToSeconds(entry.duration),
+      progress: idx < 2 ? 14 : 4,
+      speedLabel: idx < 2 ? '18.5 МБ/с' : 'В очереди',
+      etaLabel: idx < 2 ? '~4с' : 'Ожидание',
+      stageLabel: idx < 2 ? 'Загрузка видеопотока...' : 'В очереди (плейлист)...',
+      completed: false,
+      isAudio,
+      thumbnailUrl: DEFAULT_THUMBNAILS.youtube,
+      savedAt: 'Только что',
+      albumPath: `${rootFolder}/${entry.videoId}.${isAudio ? 'm4a' : 'mp4'}`,
+    }));
+
+    setTasks((prev) => [...createdTasks, ...prev]);
+    setPlaylistSheetOpen(false);
+    setInspectedPlaylist(null);
+    setUrlInput('');
+    setActiveTab('downloads');
+    showPhoneToast(`Из плейлиста добавлено в очередь: ${createdTasks.length}`);
+
+    createdTasks.forEach((created, index) => {
+      const delayMs = Math.floor(index / 2) * 1400;
+      window.setTimeout(() => {
+        const iv = window.setInterval(() => {
+          setTasks((prev) =>
+            prev.map((t) => {
+              if (t.id !== created.id || t.completed) return t;
+              const next = Math.min(100, t.progress + 25);
+              if (next >= 100) {
+                window.clearInterval(iv);
+                return {
+                  ...t,
+                  progress: 100,
+                  completed: true,
+                  speedLabel: 'Готово',
+                  etaLabel: '0с',
+                  stageLabel: `Сохранено в ${rootFolder}`,
+                };
+              }
+              return {
+                ...t,
+                progress: next,
+                speedLabel: next >= 82 && vkCompatMode ? 'H.264' : '19.8 МБ/с',
+                stageLabel: next >= 82 && vkCompatMode ? 'Проверка H.264 для VK...' : 'Загрузка видеопотока...',
+              };
+            })
+          );
+        }, 360);
       }, delayMs);
     });
   };
@@ -1182,7 +1351,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                         void inspectAndPrompt(urlInput);
                       }
                     }}
-                    placeholder="Вставьте одну или несколько ссылок..."
+                    placeholder="Вставьте ссылку, плейлист YouTube или список..."
                     className="w-full rounded-[16px] px-3.5 py-2 text-xs leading-relaxed outline-none resize-none transition-colors placeholder:text-[#7E90B5]"
                     style={{
                       backgroundColor: 'rgba(6, 11, 24, 0.75)',
@@ -2964,6 +3133,262 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
           );
         })()}
 
+        {/* YouTube Playlist ModalBottomSheet */}
+        {playlistSheetOpen && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#03060E]/75 backdrop-blur-[4px]">
+            <div
+              className="rounded-t-[28px] px-4 pt-2.5 pb-5 space-y-2.5 shadow-2xl max-h-[92%] overflow-y-auto studio-scroll backdrop-blur-2xl"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(16, 27, 54, 0.96) 0%, rgba(8, 13, 28, 0.99) 100%)',
+                borderTop: '1px solid #FF2E63',
+              }}
+            >
+              <div
+                className="w-10 h-1 rounded-full mx-auto"
+                style={{
+                  background: `linear-gradient(90deg, #FF2E63, ${palette.primary}, ${palette.secondary})`,
+                }}
+              />
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="font-display text-sm font-semibold truncate">
+                    {inspectedPlaylist?.title || 'Плейлист YouTube'}
+                  </h3>
+                  <p className="text-[11px] truncate" style={{ color: palette.onSurfaceVariant }}>
+                    {playlistLoading
+                      ? 'Загружаем список видео из YouTube...'
+                      : inspectedPlaylist
+                      ? `${inspectedPlaylist.author} · ${inspectedPlaylist.entries.length} видео`
+                      : 'Проверка плейлиста'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPlaylistSheetOpen(false)}
+                  aria-label="Закрыть плейлист"
+                  className="min-h-[36px] min-w-[36px] rounded-full flex items-center justify-center hover:bg-white/5 shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {playlistLoading && (
+                <div
+                  className="rounded-[16px] p-4 text-xs"
+                  style={{
+                    backgroundColor: palette.surfaceLow,
+                    color: palette.onSurfaceVariant,
+                    border: `1px solid ${palette.outline}`,
+                  }}
+                >
+                  Получение списка роликов плейлиста...
+                </div>
+              )}
+
+              {playlistError && !playlistLoading && (
+                <div
+                  className="rounded-[16px] p-4 text-xs"
+                  style={{
+                    backgroundColor: 'rgba(255, 46, 99, 0.16)',
+                    color: '#FFD4DF',
+                    border: '1px solid rgba(255, 46, 99, 0.55)',
+                  }}
+                >
+                  {playlistError}
+                </div>
+              )}
+
+              {inspectedPlaylist && !playlistLoading && (() => {
+                const entries = inspectedPlaylist.entries;
+                const duplicateIds = entries
+                  .filter((e) => tasks.some((t) => t.videoKey === `youtube:${e.videoId}`))
+                  .map((e) => e.videoId);
+                return (
+                  <>
+                    <div className="flex gap-1.5">
+                      {duplicateIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPlaylistSelectedIds(
+                              entries
+                                .filter((e) => !duplicateIds.includes(e.videoId))
+                                .map((e) => e.videoId)
+                            )
+                          }
+                          className="flex-1 min-h-[32px] rounded-[10px] text-[10px] font-semibold"
+                          style={{
+                            backgroundColor: palette.secondaryContainer,
+                            color: palette.secondary,
+                            border: '1px solid rgba(0,255,157,0.42)',
+                          }}
+                        >
+                          Только новые
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPlaylistSelectedIds(entries.map((e) => e.videoId))}
+                        className="flex-1 min-h-[32px] rounded-[10px] text-[10px] font-semibold"
+                        style={{
+                          backgroundColor: palette.primaryContainer,
+                          color: palette.primary,
+                          border: `1px solid ${palette.outline}`,
+                        }}
+                      >
+                        Выбрать все
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPlaylistSelectedIds([])}
+                        className="flex-1 min-h-[32px] rounded-[10px] text-[10px] font-semibold"
+                        style={{
+                          backgroundColor: palette.surfaceLow,
+                          color: palette.onSurfaceVariant,
+                          border: '1px solid rgba(255,255,255,0.12)',
+                        }}
+                      >
+                        Снять все
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto studio-scroll">
+                      {entries.map((entry) => {
+                        const checked = playlistSelectedIds.includes(entry.videoId);
+                        const isDupe = duplicateIds.includes(entry.videoId);
+                        return (
+                          <button
+                            key={entry.videoId}
+                            type="button"
+                            onClick={() =>
+                              setPlaylistSelectedIds((prev) =>
+                                checked
+                                  ? prev.filter((id) => id !== entry.videoId)
+                                  : [...prev, entry.videoId]
+                              )
+                            }
+                            className="w-full rounded-[12px] p-2 flex items-center gap-2 text-left"
+                            style={{
+                              backgroundColor: checked ? palette.primaryContainer : palette.surfaceLow,
+                              border: checked
+                                ? `1px solid ${palette.primary}`
+                                : '1px solid rgba(255,255,255,0.10)',
+                            }}
+                          >
+                            <span
+                              className="text-[10px] font-bold w-4 shrink-0 text-center"
+                              style={{ color: palette.primary }}
+                            >
+                              {entry.index}
+                            </span>
+                            <img
+                              src={entry.thumbnailUrl}
+                              alt={entry.title}
+                              referrerPolicy="no-referrer"
+                              className="w-12 h-8 rounded-[6px] object-cover shrink-0 bg-[#0A1428]"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[11px] font-medium line-clamp-1">{entry.title}</p>
+                              <div className="flex items-center gap-1.5 text-[10px]" style={{ color: palette.onSurfaceVariant }}>
+                                <span className="truncate">
+                                  {entry.author} · {entry.duration}
+                                </span>
+                                {isDupe && (
+                                  <span className="text-[#FFD166] font-semibold shrink-0">
+                                    в галерее
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            {checked ? (
+                              <CheckSquare className="w-4 h-4 shrink-0" style={{ color: palette.primary }} />
+                            ) : (
+                              <Square className="w-4 h-4 shrink-0 text-white/45" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      className="rounded-[12px] px-3 py-2 flex items-center justify-between gap-2"
+                      style={{
+                        backgroundColor: palette.surfaceLow,
+                        border: '1px solid rgba(0,255,157,0.35)',
+                      }}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FolderOpen className="w-4 h-4 shrink-0" style={{ color: palette.secondary }} />
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold truncate">Отдельная папка плейлиста</p>
+                          <p className="text-[9px] truncate" style={{ color: palette.onSurfaceVariant }}>
+                            ClipVault/{inspectedPlaylist.title.slice(0, 22)}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPlaylistSubfolderEnabled((v) => !v)}
+                        className="text-[10px] font-bold px-2.5 py-1 rounded-lg shrink-0"
+                        style={{
+                          backgroundColor: playlistSubfolderEnabled ? '#00FF9D' : 'rgba(255,255,255,0.12)',
+                          color: playlistSubfolderEnabled ? '#021C11' : '#FFFFFF',
+                        }}
+                      >
+                        {playlistSubfolderEnabled ? 'Да' : 'Нет'}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[
+                        { id: '2160p', label: '4K' },
+                        { id: '1080p', label: '1080p' },
+                        { id: '720p', label: '720p' },
+                        { id: 'audio', label: 'M4A' },
+                      ].map((q) => {
+                        const active = playlistQualityId === q.id;
+                        return (
+                          <button
+                            key={q.id}
+                            type="button"
+                            onClick={() => setPlaylistQualityId(q.id)}
+                            className="min-h-[34px] rounded-[10px] text-[11px] font-semibold"
+                            style={{
+                              backgroundColor: active ? palette.primaryContainer : palette.surfaceLow,
+                              color: active ? palette.primary : palette.onSurface,
+                              border: active
+                                ? `1px solid ${palette.primary}`
+                                : '1px solid rgba(255,255,255,0.1)',
+                            }}
+                          >
+                            {q.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={playlistSelectedIds.length === 0}
+                      onClick={handleStartPlaylistDownload}
+                      className="w-full min-h-[46px] rounded-[14px] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-45"
+                      style={{ backgroundColor: palette.primary, color: palette.onPrimary }}
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>
+                        {playlistSelectedIds.length > 0
+                          ? `Скачать выбранные (${playlistSelectedIds.length})`
+                          : 'Выберите хотя бы 1 видео'}
+                      </span>
+                    </button>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        )}
+
         {/* Frosted Glass Clipboard ModalBottomSheet */}
         {sheetOpen && (
           <div className="absolute inset-0 z-40 flex flex-col justify-end bg-[#03060E]/70 backdrop-blur-[4px]">
@@ -3124,6 +3549,22 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                       <span>Субтитры SRT</span>
                     </button>
                   </div>
+
+                  {inspectedVideo.platform === 'youtube' && inspectedVideo.playlistId && (
+                    <button
+                      type="button"
+                      onClick={() => void openYoutubePlaylistSheet(inspectedVideo.playlistId!)}
+                      className="w-full min-h-[40px] rounded-[12px] text-xs font-semibold flex items-center justify-center gap-1.5"
+                      style={{
+                        backgroundColor: 'rgba(255, 46, 99, 0.14)',
+                        color: '#FF8FA3',
+                        border: '1px solid rgba(255, 46, 99, 0.55)',
+                      }}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>Открыть весь плейлист YouTube</span>
+                    </button>
+                  )}
 
                   <div
                     className="rounded-[16px] p-3 space-y-2"

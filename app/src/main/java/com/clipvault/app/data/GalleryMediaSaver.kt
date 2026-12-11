@@ -152,10 +152,19 @@ class GalleryMediaSaver(private val context: Context) {
     }
 
     private fun sanitizeSubdir(folderSubdir: String?): String? {
-        return folderSubdir
-            ?.trim()
-            ?.replace(Regex("[^a-zA-Z0-9_-]"), "")
-            ?.takeIf { it.isNotEmpty() }
+        if (folderSubdir.isNullOrBlank()) return null
+        val cleanedSegments = folderSubdir
+            .replace('\\', '/')
+            .split('/')
+            .mapNotNull { seg ->
+                seg.trim()
+                    .replace(Regex("""[\\/:*?"<>|]"""), "_")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim('.', ' ')
+                    .take(48)
+                    .takeIf { it.isNotEmpty() && it != "." && it != ".." }
+            }
+        return cleanedSegments.takeIf { it.isNotEmpty() }?.joinToString("/")
     }
 
     private fun saveFileToCollection(

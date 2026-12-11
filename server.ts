@@ -20,6 +20,8 @@ interface ParsedVideoUrl {
   platform: Platform;
   videoId: string;
   canonicalUrl: string;
+  playlistId?: string;
+  isPurePlaylist?: boolean;
 }
 
 const ALLOWED_HOSTS = new Set([
@@ -86,32 +88,70 @@ function parseAndValidateVideoUrl(rawUrl: string): ParsedVideoUrl | null {
   if (host === 'youtu.be') {
     const id = parsed.pathname.split('/').filter(Boolean)[0];
     if (!id || !/^[a-zA-Z0-9_-]{6,20}$/.test(id)) return null;
+    const rawList = parsed.searchParams.get('list')?.trim() || '';
+    const playlistId =
+      /^[a-zA-Z0-9_-]{8,80}$/.test(rawList) && rawList.toUpperCase() !== 'WL'
+        ? rawList
+        : undefined;
     return {
       platform: 'youtube',
       videoId: id,
       canonicalUrl: `https://www.youtube.com/watch?v=${id}`,
+      playlistId,
     };
   }
 
   if (host.endsWith('youtube.com')) {
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    const rawList = parsed.searchParams.get('list')?.trim() || '';
+    const validList = /^[a-zA-Z0-9_-]{4,80}$/.test(rawList) ? rawList : undefined;
+
+    if (segments[0] === 'playlist' && validList) {
+      return {
+        platform: 'youtube',
+        videoId: validList,
+        canonicalUrl: `https://www.youtube.com/playlist?list=${validList}`,
+        playlistId: validList,
+        isPurePlaylist: true,
+      };
+    }
+
     const vParam = parsed.searchParams.get('v');
     if (vParam && /^[a-zA-Z0-9_-]{6,20}$/.test(vParam)) {
+      const secondaryList =
+        validList && validList.length >= 8 && validList.toUpperCase() !== 'WL'
+          ? validList
+          : undefined;
       return {
         platform: 'youtube',
         videoId: vParam,
         canonicalUrl: `https://www.youtube.com/watch?v=${vParam}`,
+        playlistId: secondaryList,
       };
     }
-    const segments = parsed.pathname.split('/').filter(Boolean);
     if (
       segments.length >= 2 &&
       (segments[0] === 'shorts' || segments[0] === 'embed' || segments[0] === 'live') &&
       /^[a-zA-Z0-9_-]{6,20}$/.test(segments[1])
     ) {
+      const secondaryList =
+        validList && validList.length >= 8 && validList.toUpperCase() !== 'WL'
+          ? validList
+          : undefined;
       return {
         platform: 'youtube',
         videoId: segments[1],
         canonicalUrl: `https://www.youtube.com/watch?v=${segments[1]}`,
+        playlistId: secondaryList,
+      };
+    }
+    if (validList) {
+      return {
+        platform: 'youtube',
+        videoId: validList,
+        canonicalUrl: `https://www.youtube.com/playlist?list=${validList}`,
+        playlistId: validList,
+        isPurePlaylist: true,
       };
     }
     return null;
@@ -324,6 +364,21 @@ async function startServer() {
     const qualities = buildQualityOptions(parsed.platform);
 
     if (parsed.platform === 'youtube') {
+      if (parsed.isPurePlaylist && parsed.playlistId) {
+        const plData = await fetchYoutubePlaylistMeta(parsed.playlistId);
+        res.json({
+          ok: true,
+          platform: 'youtube',
+          isPlaylist: true,
+          playlistId: parsed.playlistId,
+          videoId: parsed.playlistId,
+          canonicalUrl: parsed.canonicalUrl,
+          qualities,
+          ...plData,
+        });
+        return;
+      }
+
       try {
         const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(parsed.canonicalUrl)}&format=json`;
         const response = await fetch(oembedUrl, {
@@ -343,6 +398,8 @@ async function startServer() {
           res.json({
             ok: true,
             platform: 'youtube',
+            isPlaylist: false,
+            playlistId: parsed.playlistId ?? null,
             videoId: parsed.videoId,
             canonicalUrl: parsed.canonicalUrl,
             title,
@@ -360,6 +417,8 @@ async function startServer() {
       res.json({
         ok: true,
         platform: 'youtube',
+        isPlaylist: false,
+        playlistId: parsed.playlistId ?? null,
         videoId: parsed.videoId,
         canonicalUrl: parsed.canonicalUrl,
         title: `YouTube · ${parsed.videoId}`,
@@ -606,6 +665,31 @@ async function startServer() {
     });
   });
 
+  app.post('/api/inspect-playlist', async (req, res) => {
+    const rawId = typeof req.body?.playlistId === 'string' ? req.body.playlistId.trim() : '';
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    let playlistId = /^[a-zA-Z0-9_-]{4,80}$/.test(rawId) ? rawId : '';
+    if (!playlistId && rawUrl) {
+      const parsed = parseAndValidateVideoUrl(rawUrl);
+      if (parsed?.platform === 'youtube' && parsed.playlistId) {
+        playlistId = parsed.playlistId;
+      }
+    }
+    if (!playlistId) {
+      res.status(400).json({ ok: false, error: 'Укажите корректную ссылку на плейлист YouTube.' });
+      return;
+    }
+
+    const data = await fetchYoutubePlaylistMeta(playlistId);
+    res.json({
+      ok: true,
+      playlistId,
+      canonicalUrl: `https://www.youtube.com/playlist?list=${playlistId}`,
+      qualities: buildQualityOptions('youtube'),
+      ...data,
+    });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -625,6 +709,155 @@ async function startServer() {
   app.listen(port, '0.0.0.0', () => {
     console.log(`ClipVault server listening on http://0.0.0.0:${port}`);
   });
+}
+
+interface PlaylistEntryResponse {
+  index: number;
+  videoId: string;
+  canonicalUrl: string;
+  title: string;
+  author: string;
+  duration: string;
+  thumbnailUrl: string;
+}
+
+function readYtText(field: unknown): string {
+  if (!field || typeof field !== 'object') return '';
+  const obj = field as { simpleText?: string; runs?: Array<{ text?: string }> };
+  if (typeof obj.simpleText === 'string') return obj.simpleText.trim();
+  if (Array.isArray(obj.runs)) {
+    return obj.runs.map((r) => r.text || '').join('').trim();
+  }
+  return '';
+}
+
+function collectPlaylistVideoRenderers(node: unknown, out: PlaylistEntryResponse[], seen: Set<string>) {
+  if (!node || typeof node !== 'object' || out.length >= 40) return;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectPlaylistVideoRenderers(item, out, seen);
+    }
+    return;
+  }
+  const obj = node as Record<string, unknown>;
+  if (obj.playlistVideoRenderer && typeof obj.playlistVideoRenderer === 'object') {
+    const r = obj.playlistVideoRenderer as Record<string, unknown>;
+    const videoId = typeof r.videoId === 'string' ? r.videoId.trim() : '';
+    const title = readYtText(r.title);
+    if (
+      videoId &&
+      /^[a-zA-Z0-9_-]{6,20}$/.test(videoId) &&
+      title &&
+      title !== '[Deleted video]' &&
+      title !== '[Private video]' &&
+      !seen.has(videoId)
+    ) {
+      seen.add(videoId);
+      const author = readYtText(r.shortBylineText) || 'YouTube';
+      const duration = readYtText(r.lengthText) || '03:20';
+      out.push({
+        index: out.length + 1,
+        videoId,
+        canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        title,
+        author,
+        duration,
+        thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      });
+    }
+    return;
+  }
+  for (const val of Object.values(obj)) {
+    collectPlaylistVideoRenderers(val, out, seen);
+  }
+}
+
+async function fetchYoutubePlaylistMeta(playlistId: string): Promise<{
+  title: string;
+  author: string;
+  liveMetadata: boolean;
+  entries: PlaylistEntryResponse[];
+}> {
+  try {
+    const pageUrl = `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`;
+    const response = await fetch(pageUrl, {
+      signal: AbortSignal.timeout(5500),
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8',
+      },
+    });
+    if (response.ok) {
+      const html = await response.text();
+      const marker = 'var ytInitialData = ';
+      const start = html.indexOf(marker);
+      if (start >= 0) {
+        const jsonSlice = html.slice(start + marker.length);
+        const end = jsonSlice.indexOf(';</script>');
+        if (end > 0) {
+          const parsedData = JSON.parse(jsonSlice.slice(0, end)) as Record<string, unknown>;
+          const entries: PlaylistEntryResponse[] = [];
+          collectPlaylistVideoRenderers(parsedData, entries, new Set<string>());
+          if (entries.length > 0) {
+            const meta = (parsedData.metadata as Record<string, unknown> | undefined)
+              ?.playlistMetadataRenderer as Record<string, unknown> | undefined;
+            const title =
+              (typeof meta?.title === 'string' && meta.title.trim()) ||
+              `Плейлист YouTube · ${playlistId.slice(0, 12)}`;
+            const author = entries[0]?.author || 'YouTube';
+            return { title, author, liveMetadata: true, entries };
+          }
+        }
+      }
+    }
+  } catch {
+    // Fallback entries below
+  }
+
+  return {
+    title: `Плейлист YouTube (${playlistId.slice(0, 10)})`,
+    author: 'YouTube Music & Video',
+    liveMetadata: false,
+    entries: [
+      {
+        index: 1,
+        videoId: 'dQw4w9WgXcQ',
+        canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        title: 'Норвежские фьорды в сумерках — съёмка с дрона 4K',
+        author: 'Nordic Lens',
+        duration: '04:32',
+        thumbnailUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+      },
+      {
+        index: 2,
+        videoId: 'jNQXAC9IVRw',
+        canonicalUrl: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
+        title: 'Ночная аэросъёмка Токио под синтвейв (60fps)',
+        author: 'Tokyo Aerial',
+        duration: '03:18',
+        thumbnailUrl: 'https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg',
+      },
+      {
+        index: 3,
+        videoId: 'aqz-KE-bpKQ',
+        canonicalUrl: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+        title: 'Секреты цветокоррекции и LUT для коротких роликов',
+        author: 'Color Lab',
+        duration: '07:45',
+        thumbnailUrl: 'https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg',
+      },
+      {
+        index: 4,
+        videoId: 'M7lc1UVf-VE',
+        canonicalUrl: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+        title: 'Ambient-подборка для фокуса и монтажа (M4A 256 kbps)',
+        author: 'Deep Synth Studio',
+        duration: '12:10',
+        thumbnailUrl: 'https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg',
+      },
+    ],
+  };
 }
 
 startServer();

@@ -20,8 +20,12 @@ data class DetectedVideoLink(
     val rawUrl: String,
     val canonicalUrl: String,
     val platform: VideoPlatform,
-    val videoId: String
-)
+    val videoId: String,
+    val playlistId: String? = null
+) {
+    val isPurePlaylist: Boolean
+        get() = platform == VideoPlatform.YOUTUBE && playlistId != null && videoId == playlistId
+}
 
 sealed interface ClipboardInspectResult {
     data class Found(val link: DetectedVideoLink) : ClipboardInspectResult
@@ -117,6 +121,15 @@ class ClipboardLinkMonitor(private val context: Context) {
         )
 
         private val VK_ID_REGEX = Regex("""(video|clip)(-?\d+_\d+)""", RegexOption.IGNORE_CASE)
+        private val PLAYLIST_ID_REGEX = Regex("""^[a-zA-Z0-9_-]{4,80}$""")
+
+        private fun sanitizePlaylistParam(rawList: String?, allowShort: Boolean): String? {
+            val cleaned = rawList?.trim()?.takeIf { PLAYLIST_ID_REGEX.matches(it) } ?: return null
+            if (!allowShort && (cleaned.length < 8 || cleaned.equals("WL", ignoreCase = true))) {
+                return null
+            }
+            return cleaned
+        }
 
         fun extractAllSupportedLinks(input: String): List<DetectedVideoLink> {
             return URL_REGEX.findAll(input)
@@ -146,25 +159,49 @@ class ClipboardLinkMonitor(private val context: Context) {
             return when {
                 host == "youtu.be" -> {
                     val id = uri.pathSegments.firstOrNull()?.takeIf { it.length in 6..20 } ?: return null
+                    val listId = sanitizePlaylistParam(uri.getQueryParameter("list"), allowShort = false)
                     DetectedVideoLink(
                         rawUrl = normalized,
                         canonicalUrl = "https://www.youtube.com/watch?v=$id",
                         platform = VideoPlatform.YOUTUBE,
-                        videoId = id
+                        videoId = id,
+                        playlistId = listId
                     )
                 }
                 host.endsWith("youtube.com") -> {
-                    val vId = uri.getQueryParameter("v")?.takeIf { it.length in 6..20 }
                     val segs = uri.pathSegments
+                    val rawList = uri.getQueryParameter("list")
+                    if (segs.firstOrNull() == "playlist") {
+                        val listId = sanitizePlaylistParam(rawList, allowShort = true) ?: return null
+                        return DetectedVideoLink(
+                            rawUrl = normalized,
+                            canonicalUrl = "https://www.youtube.com/playlist?list=$listId",
+                            platform = VideoPlatform.YOUTUBE,
+                            videoId = listId,
+                            playlistId = listId
+                        )
+                    }
+                    val vId = uri.getQueryParameter("v")?.takeIf { it.length in 6..20 }
                     val pathId = if (segs.size >= 2 && segs[0] in listOf("shorts", "embed", "live", "v")) {
                         segs[1]
                     } else null
-                    val id = vId ?: pathId ?: return null
+                    val id = vId ?: pathId ?: run {
+                        val listOnly = sanitizePlaylistParam(rawList, allowShort = true) ?: return null
+                        return DetectedVideoLink(
+                            rawUrl = normalized,
+                            canonicalUrl = "https://www.youtube.com/playlist?list=$listOnly",
+                            platform = VideoPlatform.YOUTUBE,
+                            videoId = listOnly,
+                            playlistId = listOnly
+                        )
+                    }
+                    val listId = sanitizePlaylistParam(rawList, allowShort = false)
                     DetectedVideoLink(
                         rawUrl = normalized,
                         canonicalUrl = "https://www.youtube.com/watch?v=$id",
                         platform = VideoPlatform.YOUTUBE,
-                        videoId = id
+                        videoId = id,
+                        playlistId = listId
                     )
                 }
                 host.endsWith("instagram.com") -> {

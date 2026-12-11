@@ -11,6 +11,10 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -33,6 +37,24 @@ data class VideoMetadata(
     val description: String,
     val durationSec: Long,
     val thumbnailUrl: String?
+)
+
+data class PlaylistVideoEntry(
+    val index: Int,
+    val link: DetectedVideoLink,
+    val title: String,
+    val author: String,
+    val durationSec: Long,
+    val thumbnailUrl: String?
+)
+
+data class YoutubePlaylistInfo(
+    val playlistId: String,
+    val playlistUrl: String,
+    val title: String,
+    val author: String,
+    val thumbnailUrl: String?,
+    val entries: List<PlaylistVideoEntry>
 )
 
 data class DownloadProgressUpdate(
@@ -108,6 +130,136 @@ class VideoExtractorRepository(
             description = description,
             durationSec = (info?.duration ?: 0).toLong(),
             thumbnailUrl = thumb
+        )
+    }
+
+    suspend fun fetchYoutubePlaylist(playlistId: String): Result<YoutubePlaylistInfo> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ClipVaultApp.ensureInitialized(context, tryUpdate = false)
+                val playlistUrl = "https://www.youtube.com/playlist?list=$playlistId"
+
+                val firstAttempt = runCatching {
+                    executeFlatPlaylistJson(playlistUrl, "pl_${playlistId.take(16)}")
+                }
+
+                val rawOutput = if (firstAttempt.isSuccess) {
+                    firstAttempt.getOrThrow()
+                } else {
+                    ClipVaultApp.forceUpdateExtractor(context)
+                    executeFlatPlaylistJson(playlistUrl, "pl_fb_${playlistId.take(16)}")
+                }
+
+                parseYoutubePlaylistJson(playlistId, playlistUrl, rawOutput)
+            }
+        }
+
+    private fun executeFlatPlaylistJson(playlistUrl: String, processId: String): String {
+        val request = YoutubeDLRequest(playlistUrl).apply {
+            addOption("--flat-playlist")
+            addOption("--dump-single-json")
+            addOption("--no-warnings")
+            addOption("--ignore-errors")
+            addOption("--playlist-end", "100")
+        }
+        val response = YoutubeDL.getInstance().execute(request, processId)
+        val out = response.out?.trim().orEmpty()
+        if (out.isBlank()) {
+            error("Не удалось получить список видео плейлиста")
+        }
+        return out
+    }
+
+    private fun parseYoutubePlaylistJson(
+        playlistId: String,
+        playlistUrl: String,
+        rawOutput: String
+    ): YoutubePlaylistInfo {
+        val jsonStart = rawOutput.indexOf('{')
+        if (jsonStart < 0) {
+            error("YouTube не вернул данные плейлиста")
+        }
+        val root = json.parseToJsonElement(rawOutput.substring(jsonStart)).jsonObject
+        val playlistTitle = root["title"]?.jsonPrimitive?.contentOrNull?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: "Плейлист YouTube"
+        val playlistAuthor = root["uploader"]?.jsonPrimitive?.contentOrNull?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: root["channel"]?.jsonPrimitive?.contentOrNull?.trim()
+                ?.takeIf { it.isNotBlank() }
+            ?: "YouTube"
+
+        val entriesArray = root["entries"]?.jsonArray ?: emptyList()
+        val parsedEntries = mutableListOf<PlaylistVideoEntry>()
+        val seenIds = mutableSetOf<String>()
+
+        entriesArray.forEach { elem ->
+            if (elem is JsonNull) return@forEach
+            val obj = (elem as? JsonObject) ?: return@forEach
+            val rawId = obj["id"]?.jsonPrimitive?.contentOrNull?.trim()
+                ?: obj["url"]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?.substringAfter("v=")
+                    ?.substringBefore("&")
+                ?: return@forEach
+
+            if (rawId.length !in 6..20 || !seenIds.add(rawId)) return@forEach
+
+            val entryTitle = obj["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (entryTitle.isBlank() ||
+                entryTitle.equals("[Deleted video]", ignoreCase = true) ||
+                entryTitle.equals("[Private video]", ignoreCase = true)
+            ) {
+                return@forEach
+            }
+
+            val entryAuthor = obj["uploader"]?.jsonPrimitive?.contentOrNull?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: obj["channel"]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                ?: playlistAuthor
+            val durationSec = obj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong()?.coerceAtLeast(0L) ?: 0L
+            val thumb = (obj["thumbnails"] as? kotlinx.serialization.json.JsonArray)
+                ?.lastOrNull()
+                ?.let { it as? JsonObject }
+                ?.get("url")?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.startsWith("http") }
+                ?: "https://i.ytimg.com/vi/$rawId/hqdefault.jpg"
+
+            val videoUrl = "https://www.youtube.com/watch?v=$rawId"
+            parsedEntries += PlaylistVideoEntry(
+                index = parsedEntries.size + 1,
+                link = DetectedVideoLink(
+                    rawUrl = videoUrl,
+                    canonicalUrl = videoUrl,
+                    platform = VideoPlatform.YOUTUBE,
+                    videoId = rawId,
+                    playlistId = playlistId
+                ),
+                title = entryTitle,
+                author = entryAuthor,
+                durationSec = durationSec,
+                thumbnailUrl = thumb
+            )
+        }
+
+        if (parsedEntries.isEmpty()) {
+            error("В плейлисте нет доступных видео (возможно, он приватный или пустой)")
+        }
+
+        val playlistThumb = (root["thumbnails"] as? kotlinx.serialization.json.JsonArray)
+            ?.lastOrNull()
+            ?.let { it as? JsonObject }
+            ?.get("url")?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.startsWith("http") }
+            ?: parsedEntries.firstOrNull()?.thumbnailUrl
+
+        return YoutubePlaylistInfo(
+            playlistId = playlistId,
+            playlistUrl = playlistUrl,
+            title = playlistTitle,
+            author = playlistAuthor,
+            thumbnailUrl = playlistThumb,
+            entries = parsedEntries
         )
     }
 
