@@ -75,7 +75,9 @@ fun HomeScreen(
     onOpenPlayer: (DownloadTaskUi) -> Unit,
     onShareTask: (DownloadTaskUi) -> Unit = {},
     onRetryTask: (DownloadTaskUi) -> Unit = {},
-    onDeleteTask: (DownloadTaskUi) -> Unit = {}
+    onDeleteTask: (DownloadTaskUi) -> Unit = {},
+    onCancelDownload: (DownloadTaskUi) -> Unit = {},
+    onCancelAllDownloads: () -> Unit = {}
 ) {
     val taskRows = remember(state.tasks) { state.tasks.chunked(3) }
     val neon = LocalNeonPalette.current
@@ -199,6 +201,7 @@ fun HomeScreen(
         }
 
         if (state.tasks.isNotEmpty()) {
+            val activeActiveCount = state.tasks.count { !it.isCompleted && it.error == null }
             item {
                 Row(
                     modifier = Modifier
@@ -212,11 +215,29 @@ fun HomeScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = NeonTokens.TextPrimary
                     )
-                    Text(
-                        text = "${state.tasks.size}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = neon.primaryAccent
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (activeActiveCount > 0) {
+                            OutlinedButton(
+                                onClick = onCancelAllDownloads,
+                                modifier = Modifier.height(30.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.60f)),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = null, tint = NeonTokens.Red, modifier = Modifier.size(12.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Отменить всё ($activeActiveCount)", fontSize = 10.sp, color = NeonTokens.Red)
+                            }
+                        }
+                        Text(
+                            text = "${state.tasks.size}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = neon.primaryAccent
+                        )
+                    }
                 }
             }
 
@@ -235,6 +256,7 @@ fun HomeScreen(
                             onOpenPlayer = onOpenPlayer,
                             onShareTask = onShareTask,
                             onShowError = { inspectedErrorTask = it },
+                            onCancelDownload = onCancelDownload,
                             onRequestDelete = { target ->
                                 if (target.isCompleted) {
                                     deleteConfirmTask = target
@@ -347,6 +369,7 @@ private fun DownloadGridCard(
     onOpenPlayer: (DownloadTaskUi) -> Unit,
     onShareTask: (DownloadTaskUi) -> Unit,
     onShowError: (DownloadTaskUi) -> Unit,
+    onCancelDownload: (DownloadTaskUi) -> Unit,
     onRequestDelete: (DownloadTaskUi) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -486,6 +509,26 @@ private fun DownloadGridCard(
                             contentDescription = "Удалить",
                             tint = NeonTokens.Red,
                             modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    onClick = { onCancelDownload(task) },
+                    shape = CircleShape,
+                    color = Color(0xBA091022),
+                    border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(24.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Отменить",
+                            tint = NeonTokens.Red,
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }

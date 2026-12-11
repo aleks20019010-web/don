@@ -216,7 +216,9 @@ class MainActivity : ComponentActivity() {
                                 onOpenPlayer = viewModel::openPlayer,
                                 onShareTask = ::shareTaskMedia,
                                 onRetryTask = viewModel::retryTask,
-                                onDeleteTask = viewModel::deleteTask
+                                onDeleteTask = viewModel::deleteTask,
+                                onCancelDownload = viewModel::cancelDownloadTask,
+                                onCancelAllDownloads = viewModel::cancelAllDownloads
                             )
                             1 -> GalleryScreen(
                                 tasks = completedTasks,

@@ -1194,6 +1194,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchDownloadTask(task.id, link, task.quality, task.title)
     }
 
+    fun cancelDownloadTask(task: DownloadTaskUi) {
+        activeJobs.remove(task.id)?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                tasks = state.tasks.filterNot { it.id == task.id },
+                clipboardNotice = "Загрузка отменена: ${task.title.take(24)}"
+            )
+        }
+        if (_uiState.value.tasks.none { !it.isCompleted && it.error == null }) {
+            runCatching {
+                getApplication<Application>().stopService(Intent(getApplication(), DownloadForegroundService::class.java))
+            }
+        }
+    }
+
+    fun cancelAllDownloads() {
+        val activeActive = _uiState.value.tasks.filter { !it.isCompleted && it.error == null }
+        if (activeActive.isEmpty()) return
+        activeActive.forEach { activeJobs.remove(it.id)?.cancel() }
+        val activeIds = activeActive.map { it.id }.toSet()
+        _uiState.update { state ->
+            state.copy(
+                tasks = state.tasks.filterNot { it.id in activeIds },
+                clipboardNotice = "Отменено активных загрузок: ${activeActive.size}"
+            )
+        }
+        runCatching {
+            getApplication<Application>().stopService(Intent(getApplication(), DownloadForegroundService::class.java))
+        }
+    }
+
     fun deleteTask(task: DownloadTaskUi) {
         deleteTasks(listOf(task))
     }
