@@ -214,6 +214,7 @@ export interface DownloadTask {
   etaLabel: string;
   stageLabel: string;
   completed: boolean;
+  paused?: boolean;
   isAudio?: boolean;
   thumbnailUrl: string;
   savedAt: string;
@@ -458,6 +459,8 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
   const [organizeByPlatform, setOrganizeByPlatform] = useState(false);
   const [preferredQuality, setPreferredQuality] = useState('1080p');
   const [tasks, setTasks] = useState<DownloadTask[]>(INITIAL_GALLERY_TASKS);
+  const tasksRef = useRef<DownloadTask[]>(tasks);
+  tasksRef.current = tasks;
 
   const [gallerySearch, setGallerySearch] = useState('');
   const [galleryPlatformFilter, setGalleryPlatformFilter] = useState<PlatformId | 'all'>('all');
@@ -800,6 +803,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
         etaLabel: idx < 2 ? '~4с' : 'Ожидание',
         stageLabel: idx < 2 ? 'Загрузка видеопотока...' : 'В очереди...',
         completed: false,
+        paused: false,
         isAudio,
         thumbnailUrl: DEFAULT_THUMBNAILS[item.platform],
         savedAt: 'Только что',
@@ -812,37 +816,6 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     setUrlInput('');
     setActiveTab('downloads');
     showPhoneToast(`В очередь добавлено роликов: ${createdTasks.length}`);
-
-    createdTasks.forEach((created, index) => {
-      const delayMs = Math.floor(index / 2) * 1400;
-      window.setTimeout(() => {
-        const iv = window.setInterval(() => {
-          setTasks((prev) =>
-            prev.map((t) => {
-              if (t.id !== created.id || t.completed) return t;
-              const next = Math.min(100, t.progress + 24);
-              if (next >= 100) {
-                window.clearInterval(iv);
-                return {
-                  ...t,
-                  progress: 100,
-                  completed: true,
-                  speedLabel: 'Готово',
-                  etaLabel: '0с',
-                  stageLabel: `Сохранено в ${t.albumPath.split('/').slice(0, -1).join('/')}`,
-                };
-              }
-              return {
-                ...t,
-                progress: next,
-                speedLabel: next >= 82 && vkCompatMode ? 'H.264' : '19.2 МБ/с',
-                stageLabel: next >= 82 && vkCompatMode ? 'Проверка H.264 для VK...' : 'Загрузка видеопотока...',
-              };
-            })
-          );
-        }, 380);
-      }, delayMs);
-    });
   };
 
   const handleStartPlaylistDownload = () => {
@@ -882,6 +855,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
       etaLabel: idx < 2 ? '~3с' : 'Ожидание',
       stageLabel: idx < 2 ? 'Aria2c · 16 потоков...' : 'В очереди (плейлист)...',
       completed: false,
+      paused: false,
       isAudio,
       thumbnailUrl: entry.thumbnailUrl || DEFAULT_THUMBNAILS[inspectedPlaylist.platform],
       savedAt: 'Только что',
@@ -894,37 +868,6 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     setUrlInput('');
     setActiveTab('downloads');
     showPhoneToast(`Из плейлиста добавлено в очередь: ${createdTasks.length}`);
-
-    createdTasks.forEach((created, index) => {
-      const delayMs = Math.floor(index / 2) * 1400;
-      window.setTimeout(() => {
-        const iv = window.setInterval(() => {
-          setTasks((prev) =>
-            prev.map((t) => {
-              if (t.id !== created.id || t.completed) return t;
-              const next = Math.min(100, t.progress + 25);
-              if (next >= 100) {
-                window.clearInterval(iv);
-                return {
-                  ...t,
-                  progress: 100,
-                  completed: true,
-                  speedLabel: 'Готово',
-                  etaLabel: '0с',
-                  stageLabel: `Сохранено в ${rootFolder}`,
-                };
-              }
-              return {
-                ...t,
-                progress: next,
-                speedLabel: next >= 82 && vkCompatMode ? 'H.264' : '19.8 МБ/с',
-                stageLabel: next >= 82 && vkCompatMode ? 'Проверка H.264 для VK...' : 'Загрузка видеопотока...',
-              };
-            })
-          );
-        }, 360);
-      }, delayMs);
-    });
   };
 
   const handleUpdateYtdlEngine = (nightly: boolean) => {
@@ -1080,6 +1023,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
       etaLabel: '~5с',
       stageLabel: 'Подготовка и загрузка потока',
       completed: false,
+      paused: false,
       isAudio,
       thumbnailUrl: inspectedVideo.thumbnailUrl,
       savedAt: 'Только что',
@@ -1091,47 +1035,151 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
     setDuplicateConfirmOpen(false);
     setUrlInput('');
     setActiveTab('downloads');
+  };
 
-    const stepInterval = window.setInterval(() => {
-      setTasks((prev) =>
-        prev.map((item) => {
-          if (item.id !== taskId || item.completed) return item;
-          const nextProgress = Math.min(100, item.progress + 14);
+  const hasRunningDownloads = tasks.some((t) => !t.completed && !t.paused);
+
+  useEffect(() => {
+    if (!hasRunningDownloads) return;
+    const iv = window.setInterval(() => {
+      const activeIds = tasksRef.current
+        .filter((t) => !t.completed && !t.paused)
+        .slice(0, 2)
+        .map((t) => t.id);
+      if (activeIds.length === 0) return;
+
+      const justFinished = tasksRef.current.filter((t) => {
+        if (!activeIds.includes(t.id)) return false;
+        const step = t.progress < 15 ? 16 : 20;
+        return t.progress + step >= 100;
+      });
+
+      setTasks((prev) => {
+        const runningIds = prev
+          .filter((t) => !t.completed && !t.paused)
+          .slice(0, 2)
+          .map((t) => t.id);
+        return prev.map((item) => {
+          if (!runningIds.includes(item.id)) return item;
+          const step = item.progress < 15 ? 16 : 20;
+          const nextProgress = Math.min(100, item.progress + step);
+          const folder = item.albumPath.split('/').slice(0, -1).join('/');
           if (nextProgress >= 100) {
-            window.clearInterval(stepInterval);
-            showPhoneToast(
-              vkCompatMode && !isAudio
-                ? `Видео H.264 сохранено в ${rootFolder}`
-                : `Файл сохранён в ${rootFolder}`
-            );
             return {
               ...item,
               progress: 100,
               completed: true,
+              paused: false,
               speedLabel: 'Готово',
               etaLabel: '0с',
-              stageLabel: `Сохранено в ${rootFolder}`,
+              stageLabel: `Сохранено в ${folder}`,
             };
           }
           const stageLabel =
             nextProgress >= 86
-              ? vkCompatMode && !isAudio
+              ? vkCompatMode && !item.isAudio
                 ? 'Проверка H.264 для VK...'
                 : 'Сохранение в галерею...'
               : nextProgress >= 72
               ? 'Сборка видео и аудио (FFmpeg)...'
-              : 'Загрузка видеопотока...';
+              : 'Aria2c · Загрузка потока...';
           const remainingSec = Math.max(1, Math.ceil(((100 - nextProgress) / 100) * 6));
           return {
             ...item,
             progress: nextProgress,
-            speedLabel: nextProgress >= 86 && vkCompatMode ? 'H.264' : nextProgress >= 72 ? 'FFmpeg' : '18.6 МБ/с',
+            speedLabel:
+              nextProgress >= 86 && vkCompatMode && !item.isAudio
+                ? 'H.264'
+                : nextProgress >= 72
+                ? 'FFmpeg'
+                : '19.4 МБ/с',
             etaLabel: `~${remainingSec}с`,
             stageLabel,
           };
-        })
-      );
-    }, 360);
+        });
+      });
+
+      if (justFinished.length > 0) {
+        const last = justFinished[justFinished.length - 1];
+        const folder = last.albumPath.split('/').slice(0, -1).join('/');
+        showPhoneToast(
+          vkCompatMode && !last.isAudio
+            ? `Видео H.264 сохранено в ${folder}`
+            : `Файл сохранён в ${folder}`
+        );
+      }
+    }, 420);
+    return () => window.clearInterval(iv);
+  }, [hasRunningDownloads, vkCompatMode]);
+
+  const handlePauseTask = (id: string) => {
+    setTasks((prev) =>
+      prev.map((item) =>
+        item.id === id && !item.completed
+          ? { ...item, paused: true, speedLabel: 'Пауза', etaLabel: 'Пауза', stageLabel: 'На паузе' }
+          : item
+      )
+    );
+  };
+
+  const handleResumeTask = (id: string) => {
+    setTasks((prev) =>
+      prev.map((item) =>
+        item.id === id && !item.completed
+          ? {
+              ...item,
+              paused: false,
+              speedLabel: 'Возобновление...',
+              etaLabel: '~4с',
+              stageLabel: 'Докачка потока...',
+            }
+          : item
+      )
+    );
+  };
+
+  const handleCancelTask = (id: string) => {
+    setTasks((prev) => prev.filter((item) => item.id !== id));
+    showPhoneToast('Загрузка отменена');
+  };
+
+  const handlePauseAllDownloads = () => {
+    const runningCount = tasks.filter((t) => !t.completed && !t.paused).length;
+    if (runningCount === 0) return;
+    setTasks((prev) =>
+      prev.map((item) =>
+        !item.completed && !item.paused
+          ? { ...item, paused: true, speedLabel: 'Пауза', etaLabel: 'Пауза', stageLabel: 'На паузе' }
+          : item
+      )
+    );
+    showPhoneToast(`Поставлено на паузу: ${runningCount}`);
+  };
+
+  const handleResumeAllDownloads = () => {
+    const pausedCount = tasks.filter((t) => !t.completed && t.paused).length;
+    if (pausedCount === 0) return;
+    setTasks((prev) =>
+      prev.map((item) =>
+        !item.completed && item.paused
+          ? {
+              ...item,
+              paused: false,
+              speedLabel: 'В очереди',
+              etaLabel: 'Ожидание',
+              stageLabel: 'Возобновление загрузки...',
+            }
+          : item
+      )
+    );
+    showPhoneToast(`Возобновлено загрузок: ${pausedCount}`);
+  };
+
+  const handleCancelAllDownloads = () => {
+    const incompleteCount = tasks.filter((t) => !t.completed).length;
+    if (incompleteCount === 0) return;
+    setTasks((prev) => prev.filter((item) => item.completed));
+    showPhoneToast(`Отменено загрузок: ${incompleteCount}`);
   };
 
   const handleDeleteGalleryItem = (id: string) => {
@@ -1446,10 +1494,66 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                   </span>
                 </div>
 
+                {(() => {
+                  const incompleteCount = tasks.filter((t) => !t.completed).length;
+                  const runningCount = tasks.filter((t) => !t.completed && !t.paused).length;
+                  const pausedCount = tasks.filter((t) => !t.completed && t.paused).length;
+                  if (incompleteCount === 0) return null;
+                  return (
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 px-1">
+                      {runningCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={handlePauseAllDownloads}
+                          className="h-7 px-2.5 rounded-[10px] inline-flex items-center gap-1 text-[10px] font-semibold transition-colors"
+                          style={{
+                            backgroundColor: 'rgba(255, 209, 102, 0.14)',
+                            color: '#FFD166',
+                            border: '1px solid rgba(255, 209, 102, 0.45)',
+                          }}
+                        >
+                          <Pause className="w-3 h-3" />
+                          <span>Пауза ({runningCount})</span>
+                        </button>
+                      )}
+                      {pausedCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleResumeAllDownloads}
+                          className="h-7 px-2.5 rounded-[10px] inline-flex items-center gap-1 text-[10px] font-semibold transition-colors"
+                          style={{
+                            backgroundColor: 'rgba(0, 255, 157, 0.14)',
+                            color: '#00FF9D',
+                            border: '1px solid rgba(0, 255, 157, 0.48)',
+                          }}
+                        >
+                          <Play className="w-3 h-3 fill-current" />
+                          <span>Продолжить ({pausedCount})</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleCancelAllDownloads}
+                        className="h-7 px-2.5 rounded-[10px] inline-flex items-center gap-1 text-[10px] font-semibold transition-colors"
+                        style={{
+                          backgroundColor: 'rgba(255, 46, 99, 0.14)',
+                          color: '#FF2E63',
+                          border: '1px solid rgba(255, 46, 99, 0.48)',
+                        }}
+                      >
+                        <X className="w-3 h-3" />
+                        <span>Отменить всё ({incompleteCount})</span>
+                      </button>
+                    </div>
+                  );
+                })()}
+
                 <div className="grid grid-cols-3 gap-2">
                   {tasks.map((task) => {
                     const tileBorder = task.completed
                       ? 'rgba(0, 255, 157, 0.36)'
+                      : task.paused
+                      ? 'rgba(255, 209, 102, 0.62)'
                       : 'rgba(0, 229, 255, 0.62)';
 
                     return (
@@ -1466,7 +1570,11 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            if (task.completed) openVideoPlayer(task);
+                            if (task.completed) {
+                              openVideoPlayer(task);
+                            } else if (task.paused) {
+                              handleResumeTask(task.id);
+                            }
                           }}
                           className="relative w-full aspect-[4/3] overflow-hidden bg-black/50 block text-left"
                         >
@@ -1480,10 +1588,13 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
 
                           {!task.completed ? (
                             <span
-                              className="absolute inset-0 bg-[#050A18]/60 flex items-center justify-center text-xs font-bold tabular-nums"
-                              style={{ color: palette.primary }}
+                              className="absolute inset-0 bg-[#050A18]/60 flex items-center justify-center font-bold tabular-nums px-1 text-center"
+                              style={{
+                                color: task.paused ? '#FFD166' : palette.primary,
+                                fontSize: task.paused ? '10px' : '12px',
+                              }}
                             >
-                              {task.progress}%
+                              {task.paused ? `${task.progress}% · Пауза` : `${task.progress}%`}
                             </span>
                           ) : (
                             <span className="absolute inset-0 flex items-center justify-center">
@@ -1505,7 +1616,7 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                           </span>
                         </button>
 
-                        {task.completed && (
+                        {task.completed ? (
                           <button
                             type="button"
                             onClick={() => handleDeleteGalleryItem(task.id)}
@@ -1518,6 +1629,41 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
+                        ) : (
+                          <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                task.paused ? handleResumeTask(task.id) : handlePauseTask(task.id)
+                              }
+                              aria-label={task.paused ? 'Возобновить загрузку' : 'Пауза'}
+                              className="w-6 h-6 rounded-full bg-[#081124]/80 backdrop-blur-md flex items-center justify-center transition-colors"
+                              style={{
+                                border: task.paused
+                                  ? '1px solid rgba(0, 255, 157, 0.72)'
+                                  : '1px solid rgba(255, 209, 102, 0.72)',
+                                color: task.paused ? '#00FF9D' : '#FFD166',
+                              }}
+                            >
+                              {task.paused ? (
+                                <Play className="w-3 h-3 fill-current ml-0.5" />
+                              ) : (
+                                <Pause className="w-3 h-3" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCancelTask(task.id)}
+                              aria-label="Отменить загрузку"
+                              className="w-6 h-6 rounded-full bg-[#081124]/80 backdrop-blur-md flex items-center justify-center hover:bg-[#FF2E63]/25 transition-colors"
+                              style={{
+                                border: '1px solid rgba(255, 46, 99, 0.65)',
+                                color: '#FF2E63',
+                              }}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
                         )}
 
                         <div className="p-2 flex-1 flex flex-col justify-between gap-1.5">
@@ -1532,15 +1678,17 @@ export const MaterialYouPhone: React.FC<MaterialYouPhoneProps> = ({
                                   className="h-full rounded-full transition-all duration-300"
                                   style={{
                                     width: `${task.progress}%`,
-                                    background: `linear-gradient(90deg, ${palette.primary}, #00FF9D)`,
+                                    background: task.paused
+                                      ? '#FFD166'
+                                      : `linear-gradient(90deg, ${palette.primary}, #00FF9D)`,
                                   }}
                                 />
                               </div>
                               <p
                                 className="text-[9px] font-medium truncate tabular-nums"
-                                style={{ color: palette.primary }}
+                                style={{ color: task.paused ? '#FFD166' : palette.primary }}
                               >
-                                {task.speedLabel}
+                                {task.paused ? 'Пауза' : task.speedLabel}
                               </p>
                             </div>
                           ) : (

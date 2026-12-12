@@ -27,6 +27,7 @@ import com.clipvault.app.data.VideoPlatform
 import com.clipvault.app.data.VideoPlaylistInfo
 import com.clipvault.app.data.VideoQuality
 import com.clipvault.app.ui.theme.ThemeSeed
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -58,10 +59,12 @@ data class DownloadTaskUi(
     val speedText: String = "",
     val etaText: String = "",
     val isCompleted: Boolean = false,
+    val isPaused: Boolean = false,
     val error: String? = null,
     val galleryUri: Uri? = null,
     val thumbnailUrl: String? = null,
-    val sourceLink: DetectedVideoLink? = null
+    val sourceLink: DetectedVideoLink? = null,
+    val folderSubdir: String? = null
 )
 
 @Serializable
@@ -472,7 +475,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 stageLabel = "В очереди (плейлист)...",
                 speedText = "Ожидание",
                 thumbnailUrl = entry.thumbnailUrl,
-                sourceLink = entry.link
+                sourceLink = entry.link,
+                folderSubdir = customSubdir
             )
         }
 
@@ -1194,7 +1198,109 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchDownloadTask(task.id, link, task.quality, task.title)
     }
 
+    fun pauseDownloadTask(task: DownloadTaskUi) {
+        if (task.isCompleted || task.error != null || task.isPaused) return
+        repository.pauseTaskProcess(task.id)
+        activeJobs.remove(task.id)?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                tasks = state.tasks.map { item ->
+                    if (item.id == task.id) {
+                        item.copy(
+                            isPaused = true,
+                            stageLabel = "На паузе",
+                            speedText = "Пауза",
+                            etaText = ""
+                        )
+                    } else item
+                },
+                clipboardNotice = "Пауза: ${task.title.take(24)}"
+            )
+        }
+        if (_uiState.value.tasks.none { !it.isCompleted && !it.isPaused && it.error == null }) {
+            runCatching {
+                getApplication<Application>().stopService(Intent(getApplication(), DownloadForegroundService::class.java))
+            }
+        }
+    }
+
+    fun resumeDownloadTask(task: DownloadTaskUi) {
+        val link = task.sourceLink ?: return
+        if (task.isCompleted || !task.isPaused) return
+        repository.clearTaskStopFlags(task.id)
+        _uiState.update { state ->
+            state.copy(
+                tasks = state.tasks.map { item ->
+                    if (item.id == task.id) {
+                        item.copy(
+                            isPaused = false,
+                            error = null,
+                            stageLabel = "Возобновление...",
+                            speedText = "Докачка"
+                        )
+                    } else item
+                }
+            )
+        }
+        launchDownloadTask(task.id, link, task.quality, task.title, customFolderSubdir = task.folderSubdir)
+    }
+
+    fun pauseAllDownloads() {
+        val activeRunning = _uiState.value.tasks.filter { !it.isCompleted && !it.isPaused && it.error == null }
+        if (activeRunning.isEmpty()) return
+        val runningIds = activeRunning.map { it.id }.toSet()
+        activeRunning.forEach { task ->
+            repository.pauseTaskProcess(task.id)
+            activeJobs.remove(task.id)?.cancel()
+        }
+        _uiState.update { state ->
+            state.copy(
+                tasks = state.tasks.map { item ->
+                    if (item.id in runningIds) {
+                        item.copy(
+                            isPaused = true,
+                            stageLabel = "На паузе",
+                            speedText = "Пауза",
+                            etaText = ""
+                        )
+                    } else item
+                },
+                clipboardNotice = "На паузе загрузок: ${activeRunning.size}"
+            )
+        }
+        runCatching {
+            getApplication<Application>().stopService(Intent(getApplication(), DownloadForegroundService::class.java))
+        }
+    }
+
+    fun resumeAllDownloads() {
+        val pausedTasks = _uiState.value.tasks.filter { !it.isCompleted && it.isPaused && it.error == null && it.sourceLink != null }
+        if (pausedTasks.isEmpty()) return
+        val pausedIds = pausedTasks.map { it.id }.toSet()
+        pausedTasks.forEach { repository.clearTaskStopFlags(it.id) }
+        _uiState.update { state ->
+            state.copy(
+                tasks = state.tasks.map { item ->
+                    if (item.id in pausedIds) {
+                        item.copy(
+                            isPaused = false,
+                            error = null,
+                            stageLabel = "Возобновление...",
+                            speedText = "Докачка"
+                        )
+                    } else item
+                },
+                clipboardNotice = "Возобновлено загрузок: ${pausedTasks.size}"
+            )
+        }
+        pausedTasks.forEach { task ->
+            val link = task.sourceLink ?: return@forEach
+            launchDownloadTask(task.id, link, task.quality, task.title, customFolderSubdir = task.folderSubdir)
+        }
+    }
+
     fun cancelDownloadTask(task: DownloadTaskUi) {
+        repository.cancelTaskProcess(task.id)
         activeJobs.remove(task.id)?.cancel()
         _uiState.update { state ->
             state.copy(
@@ -1202,7 +1308,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 clipboardNotice = "Загрузка отменена: ${task.title.take(24)}"
             )
         }
-        if (_uiState.value.tasks.none { !it.isCompleted && it.error == null }) {
+        if (_uiState.value.tasks.none { !it.isCompleted && !it.isPaused && it.error == null }) {
             runCatching {
                 getApplication<Application>().stopService(Intent(getApplication(), DownloadForegroundService::class.java))
             }
@@ -1210,14 +1316,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancelAllDownloads() {
-        val activeActive = _uiState.value.tasks.filter { !it.isCompleted && it.error == null }
-        if (activeActive.isEmpty()) return
-        activeActive.forEach { activeJobs.remove(it.id)?.cancel() }
-        val activeIds = activeActive.map { it.id }.toSet()
+        val incomplete = _uiState.value.tasks.filter { !it.isCompleted && it.error == null }
+        if (incomplete.isEmpty()) return
+        incomplete.forEach { task ->
+            repository.cancelTaskProcess(task.id)
+            activeJobs.remove(task.id)?.cancel()
+        }
+        val activeIds = incomplete.map { it.id }.toSet()
         _uiState.update { state ->
             state.copy(
                 tasks = state.tasks.filterNot { it.id in activeIds },
-                clipboardNotice = "Отменено активных загрузок: ${activeActive.size}"
+                clipboardNotice = "Отменено загрузок: ${incomplete.size}"
             )
         }
         runCatching {
@@ -1231,7 +1340,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteTasks(targets: List<DownloadTaskUi>) {
         if (targets.isEmpty()) return
-        targets.forEach { activeJobs.remove(it.id)?.cancel() }
+        targets.forEach {
+            repository.cancelTaskProcess(it.id)
+            activeJobs.remove(it.id)?.cancel()
+        }
 
         viewModelScope.launch {
             val removedIds = mutableSetOf<String>()
@@ -1379,6 +1491,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         quality = quality,
                         folderSubdir = subdir,
                         vkCompatibilityMode = vkCompat,
+                        taskKey = taskId,
                         preferredTitle = activeTitle,
                         onMetadataResolved = { meta ->
                             applyResolvedTaskMetadata(taskId, link, meta)
@@ -1402,9 +1515,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _uiState.update { state ->
                             state.copy(
                                 tasks = state.tasks.map { item ->
-                                    if (item.id == taskId) {
+                                    if (item.id == taskId && !item.isPaused) {
+                                        val smoothProgress = if (update.progress < 0.06f && item.progress > 0.06f) {
+                                            item.progress
+                                        } else {
+                                            update.progress
+                                        }
                                         item.copy(
-                                            progress = update.progress,
+                                            progress = smoothProgress,
                                             stageLabel = update.stageLabel,
                                             speedText = update.speedText,
                                             etaText = update.etaText
@@ -1428,6 +1546,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                         item.copy(
                                             progress = 1f,
                                             isCompleted = true,
+                                            isPaused = false,
                                             error = null,
                                             stageLabel = "Сохранено в $savedPath",
                                             speedText = "Готово",
@@ -1440,11 +1559,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         persistCompletedHistory()
                     }.onFailure { err ->
+                        if (err is CancellationException) throw err
                         _uiState.update { state ->
                             state.copy(
                                 tasks = state.tasks.map { item ->
                                     if (item.id == taskId) {
                                         item.copy(
+                                            isPaused = false,
                                             error = err.localizedMessage ?: "Ошибка загрузки",
                                             stageLabel = "Сбой загрузки"
                                         )
@@ -1453,9 +1574,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } finally {
                     activeJobs.remove(taskId)
-                    if (activeJobs.isEmpty()) {
+                    if (_uiState.value.tasks.none { !it.isCompleted && !it.isPaused && it.error == null }) {
                         app.stopService(Intent(app, DownloadForegroundService::class.java))
                     }
                 }

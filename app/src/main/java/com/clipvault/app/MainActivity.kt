@@ -217,6 +217,10 @@ class MainActivity : ComponentActivity() {
                                 onShareTask = ::shareTaskMedia,
                                 onRetryTask = viewModel::retryTask,
                                 onDeleteTask = viewModel::deleteTask,
+                                onPauseDownload = viewModel::pauseDownloadTask,
+                                onResumeDownload = viewModel::resumeDownloadTask,
+                                onPauseAllDownloads = viewModel::pauseAllDownloads,
+                                onResumeAllDownloads = viewModel::resumeAllDownloads,
                                 onCancelDownload = viewModel::cancelDownloadTask,
                                 onCancelAllDownloads = viewModel::cancelAllDownloads
                             )

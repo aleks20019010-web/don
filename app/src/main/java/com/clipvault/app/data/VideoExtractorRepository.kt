@@ -8,7 +8,10 @@ import android.os.Build
 import com.clipvault.app.ClipVaultApp
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -22,6 +25,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 enum class VideoQuality(val id: String, val label: String, val maxHeight: Int?) {
@@ -84,6 +88,38 @@ class VideoExtractorRepository(
     private val aria2cPercentRegex = Regex("""\((\d{1,3})%\)""")
     private val vkEntryIdRegex = Regex("""(video|clip)(-?\d+_\d+)""", RegexOption.IGNORE_CASE)
     private val vkPairIdRegex = Regex("""^-?\d+_\d+$""")
+    private val pausedTaskKeys = ConcurrentHashMap.newKeySet<String>()
+    private val cancelledTaskKeys = ConcurrentHashMap.newKeySet<String>()
+
+    private fun buildPrefix(taskKey: String): String {
+        val clean = taskKey.replace(Regex("[^a-zA-Z0-9_-]"), "").take(28).ifBlank { "task" }
+        return "cv_$clean"
+    }
+
+    fun clearTaskStopFlags(taskKey: String) {
+        val prefix = buildPrefix(taskKey)
+        pausedTaskKeys.remove(prefix)
+        cancelledTaskKeys.remove(prefix)
+    }
+
+    fun pauseTaskProcess(taskKey: String) {
+        val prefix = buildPrefix(taskKey)
+        pausedTaskKeys.add(prefix)
+        runCatching { YoutubeDL.getInstance().destroyProcessById(prefix) }
+        runCatching { YoutubeDL.getInstance().destroyProcessById("${prefix}_fb") }
+    }
+
+    fun cancelTaskProcess(taskKey: String) {
+        val prefix = buildPrefix(taskKey)
+        cancelledTaskKeys.add(prefix)
+        pausedTaskKeys.remove(prefix)
+        runCatching { YoutubeDL.getInstance().destroyProcessById(prefix) }
+        runCatching { YoutubeDL.getInstance().destroyProcessById("${prefix}_fb") }
+        val cacheDir = File(context.cacheDir, "clipvault_tmp")
+        cacheDir.listFiles()
+            ?.filter { it.name.startsWith(prefix) }
+            ?.forEach { it.delete() }
+    }
 
     suspend fun fetchMetadata(link: DetectedVideoLink): VideoMetadata = withContext(Dispatchers.IO) {
         val targetUrl = resolveTargetUrl(link)
@@ -447,11 +483,22 @@ class VideoExtractorRepository(
         quality: VideoQuality,
         folderSubdir: String? = null,
         vkCompatibilityMode: Boolean = true,
+        taskKey: String? = null,
         preferredTitle: String? = null,
         onMetadataResolved: ((VideoMetadata) -> Unit)? = null,
         onProgress: (DownloadProgressUpdate) -> Unit
     ): Result<Uri> = withContext(Dispatchers.IO) {
+        val cacheDir = File(context.cacheDir, "clipvault_tmp").apply { mkdirs() }
+        val safePrefix = if (taskKey != null) {
+            buildPrefix(taskKey)
+        } else {
+            "cv_${link.platform.name.lowercase()}_${System.currentTimeMillis()}"
+        }
+
         runCatching {
+            pausedTaskKeys.remove(safePrefix)
+            cancelledTaskKeys.remove(safePrefix)
+
             onProgress(
                 DownloadProgressUpdate(
                     progress = 0.03f,
@@ -462,10 +509,8 @@ class VideoExtractorRepository(
             )
 
             ClipVaultApp.ensureInitialized(context, tryUpdate = false)
+            currentCoroutineContext().ensureActive()
             val targetUrl = resolveTargetUrl(link)
-
-            val cacheDir = File(context.cacheDir, "clipvault_tmp").apply { mkdirs() }
-            val safePrefix = "cv_${link.platform.name.lowercase()}_${System.currentTimeMillis()}"
             val outputTemplate = File(cacheDir, "$safePrefix.%(ext)s").absolutePath
 
             onProgress(
@@ -494,6 +539,15 @@ class VideoExtractorRepository(
             }
 
             if (firstAttempt.isFailure) {
+                if (pausedTaskKeys.remove(safePrefix)) {
+                    throw CancellationException("Paused by user")
+                }
+                if (cancelledTaskKeys.remove(safePrefix)) {
+                    cacheDir.listFiles()?.filter { it.name.startsWith(safePrefix) }?.forEach { it.delete() }
+                    throw CancellationException("Cancelled by user")
+                }
+                currentCoroutineContext().ensureActive()
+
                 cacheDir.listFiles()
                     ?.filter { it.name.startsWith(safePrefix) }
                     ?.forEach { it.delete() }
@@ -508,6 +562,7 @@ class VideoExtractorRepository(
                 )
 
                 ClipVaultApp.forceUpdateExtractor(context)
+                currentCoroutineContext().ensureActive()
 
                 val fallbackAttempt = runCatching {
                     val fallbackRequest = buildDownloadRequest(
@@ -524,6 +579,17 @@ class VideoExtractorRepository(
                     }
                 }
 
+                if (fallbackAttempt.isFailure) {
+                    if (pausedTaskKeys.remove(safePrefix)) {
+                        throw CancellationException("Paused by user")
+                    }
+                    if (cancelledTaskKeys.remove(safePrefix)) {
+                        cacheDir.listFiles()?.filter { it.name.startsWith(safePrefix) }?.forEach { it.delete() }
+                        throw CancellationException("Cancelled by user")
+                    }
+                    currentCoroutineContext().ensureActive()
+                }
+
                 fallbackAttempt.getOrElse { err ->
                     val detail = lastErrorLine
                         ?: err.localizedMessage
@@ -532,6 +598,15 @@ class VideoExtractorRepository(
                     throw IllegalStateException(formatReadableError(detail))
                 }
             }
+
+            if (pausedTaskKeys.remove(safePrefix)) {
+                throw CancellationException("Paused by user")
+            }
+            if (cancelledTaskKeys.remove(safePrefix)) {
+                cacheDir.listFiles()?.filter { it.name.startsWith(safePrefix) }?.forEach { it.delete() }
+                throw CancellationException("Cancelled by user")
+            }
+            currentCoroutineContext().ensureActive()
 
             val infoJsonFile = cacheDir.listFiles()
                 ?.firstOrNull {
@@ -550,8 +625,10 @@ class VideoExtractorRepository(
             var downloadedFile = cacheDir.listFiles()
                 ?.firstOrNull {
                     it.name.startsWith(safePrefix) &&
-                        !it.name.endsWith(".part") &&
-                        !it.name.endsWith(".ytdl") &&
+                        !it.name.endsWith(".part", ignoreCase = true) &&
+                        !it.name.contains(".part-", ignoreCase = true) &&
+                        !it.name.endsWith(".ytdl", ignoreCase = true) &&
+                        !it.name.endsWith(".aria2", ignoreCase = true) &&
                         !it.name.endsWith(".json", ignoreCase = true) &&
                         it.length() > 0
                 }
@@ -628,6 +705,8 @@ class VideoExtractorRepository(
                 )
             )
             savedUri
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
         }
     }
 
@@ -819,7 +898,7 @@ class VideoExtractorRepository(
     ): YoutubeDLRequest = YoutubeDLRequest(targetUrl).apply {
         addOption("--no-playlist")
         addOption("--no-mtime")
-        addOption("--no-part")
+        addOption("--continue")
         addOption("--retries", "5")
         addOption("--fragment-retries", "5")
         addOption("--geo-bypass")
@@ -831,7 +910,7 @@ class VideoExtractorRepository(
                 addOption("--downloader", "libaria2c.so")
                 addOption(
                     "--external-downloader-args",
-                    "aria2c:--summary-interval=1 --file-allocation=none -x 16 -s 16 -k 1M --max-tries=5"
+                    "aria2c:--summary-interval=1 --file-allocation=none -c -x 16 -s 16 -k 1M --max-tries=5"
                 )
             } else if (link.platform == VideoPlatform.YOUTUBE) {
                 addOption("--http-chunk-size", "10M")

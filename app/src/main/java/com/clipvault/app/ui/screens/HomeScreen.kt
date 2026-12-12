@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Refresh
@@ -76,6 +77,10 @@ fun HomeScreen(
     onShareTask: (DownloadTaskUi) -> Unit = {},
     onRetryTask: (DownloadTaskUi) -> Unit = {},
     onDeleteTask: (DownloadTaskUi) -> Unit = {},
+    onPauseDownload: (DownloadTaskUi) -> Unit = {},
+    onResumeDownload: (DownloadTaskUi) -> Unit = {},
+    onPauseAllDownloads: () -> Unit = {},
+    onResumeAllDownloads: () -> Unit = {},
     onCancelDownload: (DownloadTaskUi) -> Unit = {},
     onCancelAllDownloads: () -> Unit = {}
 ) {
@@ -201,42 +206,113 @@ fun HomeScreen(
         }
 
         if (state.tasks.isNotEmpty()) {
-            val activeActiveCount = state.tasks.count { !it.isCompleted && it.error == null }
+            val runningCount = state.tasks.count { !it.isCompleted && !it.isPaused && it.error == null }
+            val pausedCount = state.tasks.count { !it.isCompleted && it.isPaused && it.error == null }
+            val incompleteCount = runningCount + pausedCount
             item {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "Активные и недавние загрузки",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = NeonTokens.TextPrimary
-                    )
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (activeActiveCount > 0) {
-                            OutlinedButton(
-                                onClick = onCancelAllDownloads,
-                                modifier = Modifier.height(30.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.60f)),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = null, tint = NeonTokens.Red, modifier = Modifier.size(12.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Отменить всё ($activeActiveCount)", fontSize = 10.sp, color = NeonTokens.Red)
-                            }
-                        }
+                        Text(
+                            text = "Активные и недавние загрузки",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = NeonTokens.TextPrimary
+                        )
                         Text(
                             text = "${state.tasks.size}",
                             style = MaterialTheme.typography.labelLarge,
                             color = neon.primaryAccent
                         )
+                    }
+
+                    if (incompleteCount > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (runningCount > 0) {
+                                OutlinedButton(
+                                    onClick = onPauseAllDownloads,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, Color(0xFFFFD166).copy(alpha = 0.60f)),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Pause,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFFD166),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "Пауза ($runningCount)",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFFFFD166),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            if (pausedCount > 0) {
+                                OutlinedButton(
+                                    onClick = onResumeAllDownloads,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, neon.secondaryAccent.copy(alpha = 0.65f)),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = neon.secondaryAccent,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "Продолжить ($pausedCount)",
+                                        fontSize = 11.sp,
+                                        color = neon.secondaryAccent,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onCancelAllDownloads,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.60f)),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = null,
+                                    tint = NeonTokens.Red,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    "Отменить всё ($incompleteCount)",
+                                    fontSize = 11.sp,
+                                    color = NeonTokens.Red,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -256,6 +332,8 @@ fun HomeScreen(
                             onOpenPlayer = onOpenPlayer,
                             onShareTask = onShareTask,
                             onShowError = { inspectedErrorTask = it },
+                            onPauseDownload = onPauseDownload,
+                            onResumeDownload = onResumeDownload,
                             onCancelDownload = onCancelDownload,
                             onRequestDelete = { target ->
                                 if (target.isCompleted) {
@@ -369,6 +447,8 @@ private fun DownloadGridCard(
     onOpenPlayer: (DownloadTaskUi) -> Unit,
     onShareTask: (DownloadTaskUi) -> Unit,
     onShowError: (DownloadTaskUi) -> Unit,
+    onPauseDownload: (DownloadTaskUi) -> Unit,
+    onResumeDownload: (DownloadTaskUi) -> Unit,
     onCancelDownload: (DownloadTaskUi) -> Unit,
     onRequestDelete: (DownloadTaskUi) -> Unit
 ) {
@@ -381,6 +461,10 @@ private fun DownloadGridCard(
         task.error != null -> listOf(
             NeonTokens.Red.copy(alpha = 0.80f),
             NeonTokens.Red.copy(alpha = 0.45f)
+        )
+        task.isPaused -> listOf(
+            Color(0xFFFFD166).copy(alpha = 0.78f),
+            Color(0xFFFF9F1C).copy(alpha = 0.45f)
         )
         task.isCompleted -> listOf(
             neon.secondaryAccent.copy(alpha = 0.58f),
@@ -409,6 +493,7 @@ private fun DownloadGridCard(
             when {
                 task.isCompleted -> onOpenPlayer(task)
                 task.error != null -> onShowError(task)
+                task.isPaused -> onResumeDownload(task)
             }
         },
         shape = RoundedCornerShape(16.dp),
@@ -452,9 +537,9 @@ private fun DownloadGridCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "$percent%",
-                        color = neon.primaryAccent,
-                        fontSize = 14.sp,
+                        text = if (task.isPaused) "$percent% · Пауза" else "$percent%",
+                        color = if (task.isPaused) Color(0xFFFFD166) else neon.primaryAccent,
+                        fontSize = if (task.isPaused) 11.sp else 14.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -513,23 +598,49 @@ private fun DownloadGridCard(
                     }
                 }
             } else {
-                Surface(
-                    onClick = { onCancelDownload(task) },
-                    shape = CircleShape,
-                    color = Color(0xBA091022),
-                    border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.65f)),
+                Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .size(24.dp)
+                        .padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Отменить",
-                            tint = NeonTokens.Red,
-                            modifier = Modifier.size(13.dp)
-                        )
+                    Surface(
+                        onClick = {
+                            if (task.isPaused) onResumeDownload(task) else onPauseDownload(task)
+                        },
+                        shape = CircleShape,
+                        color = Color(0xBA091022),
+                        border = BorderStroke(
+                            1.dp,
+                            if (task.isPaused) neon.secondaryAccent.copy(alpha = 0.75f) else Color(0xFFFFD166).copy(alpha = 0.72f)
+                        ),
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (task.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                contentDescription = if (task.isPaused) "Возобновить" else "Пауза",
+                                tint = if (task.isPaused) neon.secondaryAccent else Color(0xFFFFD166),
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { onCancelDownload(task) },
+                        shape = CircleShape,
+                        color = Color(0xBA091022),
+                        border = BorderStroke(1.dp, NeonTokens.Red.copy(alpha = 0.65f)),
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Отменить",
+                                tint = NeonTokens.Red,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -590,18 +701,22 @@ private fun DownloadGridCard(
                             .clip(RoundedCornerShape(999.dp))
                             .background(
                                 Brush.horizontalGradient(
-                                    listOf(neon.primaryAccent, neon.secondaryAccent)
+                                    if (task.isPaused) {
+                                        listOf(Color(0xFFFFD166), Color(0xFFFF9F1C))
+                                    } else {
+                                        listOf(neon.primaryAccent, neon.secondaryAccent)
+                                    }
                                 )
                             )
                     )
                 }
                 Text(
-                    text = task.speedText.ifEmpty { task.stageLabel },
+                    text = if (task.isPaused) "Пауза" else task.speedText.ifEmpty { task.stageLabel },
                     fontSize = 10.sp,
                     lineHeight = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = neon.primaryAccent
+                    color = if (task.isPaused) Color(0xFFFFD166) else neon.primaryAccent
                 )
             } else if (task.isCompleted) {
                 Row(
